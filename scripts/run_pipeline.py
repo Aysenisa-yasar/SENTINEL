@@ -1,0 +1,275 @@
+"""SENTINEL uçtan uca hattı (rapor §7 'Uçtan uca akış').
+
+Simüle şebeke → FaultVerse ile nadir arıza sinyali üretimi ve kalite doğrulaması
+→ sinyallerin graf düğümlerine enjeksiyonu → TopoFault ile fizik-bilgili
+konumlandırma → belirsizlik → ablasyon/TSTR/inductive değerlendirme → rapor.
+
+Kullanım:
+    python scripts/run_pipeline.py            # tam koşu
+    python scripts/run_pipeline.py --quick    # hızlı duman testi
+"""
+import argparse
+import json
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from sentinel import FAULT_CLASSES
+from sentinel.config import (DATA_DIR, OUT_DIR, ModelConfig, SimConfig,
+                             TrainConfig, VAEConfig)
+from sentinel.data.dataset import build_dataset
+from sentinel.evalx.experiments import train_and_eval
+from sentinel.evalx.figures import (fig_ablation, fig_demo_network,
+                                    fig_inductive, fig_per_class_f1,
+                                    fig_quality)
+from sentinel.evalx.metrics import evaluate
+from sentinel.faultverse.quality import quality_report
+from sentinel.faultverse.vae import generate, train_vae
+from sentinel.integrate.inject import hop_neighbors, inject
+from sentinel.integrate.loop import generation_quota
+from sentinel.sim.networks import load_grid
+from sentinel.sim.scenarios import generate_split
+from sentinel.topofault.train import predict, predict_with_uncertainty
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true", help="küçük duman testi")
+    ap.add_argument("--reuse-data", action="store_true",
+                    help="data/processed.pt varsa simülasyonu atla")
+    args = ap.parse_args()
+
+    scfg, mcfg, tcfg, vcfg = SimConfig(), ModelConfig(), TrainConfig(), VAEConfig()
+    if args.quick:
+        scfg = replace(scfg, n_train=60, n_val=30, n_test=40, n_unseen=30)
+        tcfg = replace(tcfg, epochs=6)
+        vcfg = replace(vcfg, epochs=60, n_generate_per_class=20)
+
+    OUT_DIR.mkdir(exist_ok=True)
+    DATA_DIR.mkdir(exist_ok=True)
+    fig_dir = OUT_DIR / "figures"
+    fig_dir.mkdir(exist_ok=True)
+
+    # ---------------- 1. Simülasyon ----------------
+    log("Şebekeler yükleniyor (IEEE 33-bus eğitim, CIGRE MV görülmemiş)…")
+    grid33 = load_grid("ieee33")
+    grid_mv = load_grid("cigre_mv")
+
+    cache = DATA_DIR / ("processed_quick.pt" if args.quick else "processed.pt")
+    if args.reuse_data and cache.exists():
+        log(f"Önbellekten yükleniyor: {cache}")
+        blob = torch.load(cache, weights_only=False)
+        scen = blob["scen"]
+    else:
+        log(f"Senaryolar simüle ediliyor "
+            f"(train {scfg.n_train} / val {scfg.n_val} / test {scfg.n_test} "
+            f"/ unseen {scfg.n_unseen})…")
+        t0 = time.time()
+        scen = {
+            "train": generate_split(grid33, scfg.n_train, scfg.train_class_weights,
+                                    scfg, seed=scfg.seed),
+            "val": generate_split(grid33, scfg.n_val, scfg.eval_class_weights,
+                                  scfg, seed=scfg.seed + 1),
+            "test": generate_split(grid33, scfg.n_test, scfg.eval_class_weights,
+                                   scfg, seed=scfg.seed + 2),
+            "unseen": generate_split(grid_mv, scfg.n_unseen, scfg.eval_class_weights,
+                                     scfg, seed=scfg.seed + 3),
+        }
+        torch.save({"scen": scen}, cache)
+        log(f"Simülasyon bitti ({time.time() - t0:.0f} sn). Önbellek: {cache}")
+
+    for k, v in scen.items():
+        counts = np.bincount([s.y_type for s in v], minlength=5)
+        log(f"  {k}: {len(v)} senaryo, sınıf dağılımı {counts.tolist()}")
+
+    # ---------------- 2. Graf veri seti (veri sözleşmesi) ----------------
+    train_set, stats33 = build_dataset(scen["train"], grid33)
+    val_set, _ = build_dataset(scen["val"], grid33, stats33)
+    test_set, _ = build_dataset(scen["test"], grid33, stats33)
+    unseen_set, _ = build_dataset(scen["unseen"], grid_mv)  # kendi sağlıklı normali
+    eval_sets = {"test": test_set, "unseen": unseen_set}
+
+    # ---------------- 3. Ablasyon merdiveni (gerçek veriyle) ----------------
+    ablation = {}
+    log("Ablasyon 1/4 — baseline GNN (zamansal yok, fizik yok)…")
+    _, ablation["Baseline GNN"] = train_and_eval(
+        train_set, val_set, eval_sets,
+        replace(mcfg, temporal=False, physics_weight=0.0), tcfg)
+    log("Ablasyon 2/4 — + uzay-zamansal (GRU)…")
+    _, ablation["+ Uzay-zamansal"] = train_and_eval(
+        train_set, val_set, eval_sets,
+        replace(mcfg, temporal=True, physics_weight=0.0), tcfg)
+    log("Ablasyon 3/4 — + fizik-bilgili kayıp (PINN)…")
+    model_phys, ablation["+ Fizik kaybı"] = train_and_eval(
+        train_set, val_set, eval_sets, mcfg, tcfg)
+
+    # ---------------- 4. Kapalı döngü: geri besleme → FaultVerse ----------------
+    log("Kapalı döngü: doğrulama F1'inden üretim kotası çıkarılıyor…")
+    val_metrics = evaluate(predict(model_phys, val_set), val_set)
+    quota = generation_quota(val_metrics["per_class_f1"],
+                             total=vcfg.n_generate_per_class * 4)
+    log(f"  sınıf kotaları (zayıf sınıfa daha çok): "
+        f"{ {FAULT_CLASSES[c]: n for c, n in quota.items()} }")
+
+    log("FaultVerse VAE eğitiliyor (gerçek arızalı düğüm pencereleri)…")
+    faulty = [s for s in train_set if int(s.y_type) > 0]
+    signals = torch.stack([s.x[int(s.y_bus)] for s in faulty])
+    y_types = torch.tensor([int(s.y_type) for s in faulty])
+    sevs = torch.tensor([float(s.severity) for s in faulty])
+    vae = train_vae(signals, y_types, sevs, vcfg)
+
+    log("Sentetik sinyaller üretiliyor ve 5 boyutlu kaliteyle doğrulanıyor…")
+    rng = np.random.default_rng(vcfg.seed)
+    real_np = signals.numpy()
+    real_y = y_types.numpy()
+    per_class_quality, accepted = {}, {}
+    for cls, n_gen in quota.items():
+        gen_sig, gen_sev = generate(vae, cls, max(n_gen, 8), vcfg, rng)
+        gen_np = gen_sig.numpy()
+        q = quality_report(gen_np, np.full(len(gen_np), cls), real_np, real_y)
+        per_class_quality[cls] = q
+        if q["genel"] >= vcfg.quality_threshold:
+            accepted[cls] = (gen_sig, gen_sev, q["genel"])
+            log(f"  {FAULT_CLASSES[cls]}: kalite {q['genel']:.2f} ✓ ({len(gen_np)} örnek)")
+        else:
+            log(f"  {FAULT_CLASSES[cls]}: kalite {q['genel']:.2f} ✗ reddedildi")
+
+    data_card = {
+        "uretim_kotasi": {FAULT_CLASSES[c]: n for c, n in quota.items()},
+        "kalite_esigi": vcfg.quality_threshold,
+        "sinif_kalite": {FAULT_CLASSES[c]: q for c, q in per_class_quality.items()},
+        "kabul_edilen": {FAULT_CLASSES[c]: len(v[0]) for c, v in accepted.items()},
+    }
+    (OUT_DIR / "faultverse_data_card.json").write_text(
+        json.dumps(data_card, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # ---------------- 5. Enjeksiyon (A→B) ve artırımlı eğitim ----------------
+    log("Sentetik sinyaller grafa enjekte ediliyor…")
+    healthy_bases = [s for s in train_set if int(s.y_type) == 0]
+    one_hop, two_hop = hop_neighbors(train_set[0].edge_index, grid33.n_nodes)
+    bus_pos = {b: i for i, b in enumerate(grid33.net.bus.index)}
+    candidates = [bus_pos[b] for b in grid33.candidate_fault_buses()]
+    synth = []
+    for cls, (sig, sev, qual) in accepted.items():
+        for i in range(len(sig)):
+            base = healthy_bases[int(rng.integers(len(healthy_bases)))]
+            fb = int(rng.choice(candidates))
+            synth.append(inject(base, sig[i], fb, cls, float(sev[i]), qual,
+                                one_hop, two_hop))
+    log(f"  {len(synth)} sentetik graf örneği hazır.")
+
+    log("Ablasyon 4/4 — + sentetik artırım (gerçek + sentetik)…")
+    model_full, ablation["+ Sentetik artırım"] = train_and_eval(
+        train_set + synth, val_set, eval_sets, mcfg, tcfg)
+
+    # ---------------- 6. TSTR ve H3 (az etiket) ----------------
+    log("TSTR: yalnız-gerçek / yalnız-sentetik / gerçek+sentetik…")
+    tstr = {
+        "yalniz_gercek": ablation["+ Fizik kaybı"]["test"],
+        "gercek_arti_sentetik": ablation["+ Sentetik artırım"]["test"],
+    }
+    synth_only_train = healthy_bases + synth
+    _, r = train_and_eval(synth_only_train, val_set, {"test": test_set}, mcfg, tcfg)
+    tstr["yalniz_sentetik"] = r["test"]
+
+    log("H3: %50 gerçek etiket + sentetik…")
+    rng_h3 = np.random.default_rng(7)
+    half = []
+    for cls in range(5):
+        cls_samples = [s for s in train_set if int(s.y_type) == cls]
+        rng_h3.shuffle(cls_samples)
+        half += cls_samples[: max(len(cls_samples) // 2, 1)]
+    _, r_half = train_and_eval(half + synth, val_set, {"test": test_set}, mcfg, tcfg)
+
+    # ---------------- 7. Belirsizlik + demo ----------------
+    log("MC-dropout belirsizliği ve demo figürü (görülmemiş topoloji)…")
+    unc = predict_with_uncertainty(model_full, unseen_set,
+                                   n_samples=tcfg.mc_dropout_samples)
+    demo_idx = next(i for i, s in enumerate(unseen_set) if int(s.y_type) > 0)
+    s_demo = unseen_set[demo_idx]
+    probs = unc["loc_probs"][demo_idx].numpy()
+    pred_bus = int(probs.argmax())
+    conf = float(probs.max())
+    std = float(unc["loc_std"][demo_idx][pred_bus])
+    pred_cls = int(unc["type_probs"][demo_idx].argmax())
+    fig_demo_network(
+        s_demo.edge_index, probs, int(s_demo.y_bus), pred_bus,
+        f"Görülmemiş topolojide teşhis — tahmin: {FAULT_CLASSES[pred_cls]} "
+        f"(güven {conf:.2f} ± {std:.2f})",
+        fig_dir / "fig_demo_network.png")
+
+    # ---------------- 8. Hipotez kontrolleri ve rapor ----------------
+    f1_real = ablation["+ Fizik kaybı"]["test"]["per_class_f1"]
+    f1_aug = ablation["+ Sentetik artırım"]["test"]["per_class_f1"]
+    rare_gain = (f1_aug.get(4, 0) - f1_real.get(4, 0)) * 100
+    h2_gain = (ablation["+ Fizik kaybı"]["unseen"]["loc_accuracy"] -
+               ablation["+ Uzay-zamansal"]["unseen"]["loc_accuracy"]) * 100
+    unseen_acc = ablation["+ Sentetik artırım"]["unseen"]["loc_accuracy"]
+    h3_delta = (r_half["test"]["type_f1_macro"] -
+                ablation["+ Fizik kaybı"]["test"]["type_f1_macro"]) * 100
+    h4_drop = (ablation["+ Uzay-zamansal"]["test"]["constraint_violation"] -
+               ablation["+ Sentetik artırım"]["test"]["constraint_violation"])
+
+    report = {
+        "ablasyon": ablation,
+        "tstr": tstr,
+        "h3_yarim_etiket": r_half,
+        "hipotezler": {
+            "H1_nadir_sinif_f1_kazanci_puan": round(rare_gain, 1),
+            "H1_hedef": ">= 5 puan",
+            "H1_basarili": bool(rare_gain >= 5),
+            "H2_fizik_inductive_kazanci_puan": round(h2_gain, 1),
+            "H2_hedef": ">= 4 puan",
+            "H2_basarili": bool(h2_gain >= 4),
+            "KPI_gorulmemis_topoloji_dogruluk": round(unseen_acc, 3),
+            "KPI_hedef": ">= 0.80",
+            "KPI_basarili": bool(unseen_acc >= 0.80),
+            "H3_yarim_etiket_f1_farki_puan": round(h3_delta, 1),
+            "H3_basarili": bool(h3_delta >= -1.0),
+            "H4_kisit_ihlali_dususu": round(h4_drop, 3),
+            "H4_basarili": bool(h4_drop > 0),
+        },
+        "faultverse_kalite": {FAULT_CLASSES[c]: q for c, q in per_class_quality.items()},
+        "demo": {"topoloji": "cigre_mv", "gercek_dugum": int(s_demo.y_bus),
+                 "tahmin_dugum": pred_bus, "guven": round(conf, 3),
+                 "belirsizlik_std": round(std, 3)},
+    }
+    (OUT_DIR / "report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # figürler
+    fig_per_class_f1(f1_real, f1_aug, fig_dir / "fig_per_class_f1.png")
+    fig_ablation(ablation, fig_dir / "fig_ablation.png")
+    fig_inductive(ablation, fig_dir / "fig_inductive.png")
+    fig_quality(per_class_quality, fig_dir / "fig_quality.png")
+
+    # modeller
+    mdir = OUT_DIR / "models"
+    mdir.mkdir(exist_ok=True)
+    torch.save(model_full.state_dict(), mdir / "topofault_full.pt")
+    torch.save(vae.state_dict(), mdir / "faultverse_vae.pt")
+
+    log("=" * 60)
+    log("ÖZET")
+    for name, res in ablation.items():
+        log(f"  {name:22s} test F1 {res['test']['type_f1_macro']:.3f} | "
+            f"konum {res['test']['loc_accuracy']:.3f} | "
+            f"unseen konum {res['unseen']['loc_accuracy']:.3f} | "
+            f"hop {res['unseen']['mean_hop_error']:.2f}")
+    for k, v in report["hipotezler"].items():
+        log(f"  {k}: {v}")
+    log(f"Rapor: {OUT_DIR / 'report.json'}")
+
+
+if __name__ == "__main__":
+    main()
