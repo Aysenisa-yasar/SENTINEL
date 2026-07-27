@@ -1,0 +1,1403 @@
+<meta charset="utf-8">
+<title>SENTINEL — Sentetik Destekli, Fizik-Bilgili Şebeke Arıza Teşhisi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#0a1524; --bg-2:#0b1a2e; --panel:#0f2540; --panel-2:#122c4d;
+  --line:#1c3a5e; --line-soft:#16304f;
+  --ink:#eaf2fb; --ink-2:#a8bdd6; --ink-3:#6f88a6;
+  --brand:#2fe0a6;      /* healthy signal / brand */
+  --brand-deep:#16b985;
+  --fault:#ff6a47;      /* fault / alert */
+  --topo:#4da3ff;       /* topology edges */
+  --gold:#ffc24d;
+  --glass:rgba(15,37,64,.55);
+  --shadow:0 24px 60px -24px rgba(0,0,0,.7);
+  --maxw:1160px;
+  --font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Consolas,"Liberation Mono",monospace;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --bg:#eef3fa; --bg-2:#e6edf7; --panel:#ffffff; --panel-2:#f4f8fd;
+    --line:#d3dfee; --line-soft:#e2eaf4;
+    --ink:#0d223c; --ink-2:#42597a; --ink-3:#7089a6;
+    --brand:#0a9e73; --brand-deep:#0a9e73; --fault:#e14a2b; --topo:#2b7fe0; --gold:#c98a12;
+    --glass:rgba(255,255,255,.7);
+    --shadow:0 24px 60px -30px rgba(21,50,90,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0a1524; --bg-2:#0b1a2e; --panel:#0f2540; --panel-2:#122c4d;
+  --line:#1c3a5e; --line-soft:#16304f;
+  --ink:#eaf2fb; --ink-2:#a8bdd6; --ink-3:#6f88a6;
+  --brand:#2fe0a6; --brand-deep:#16b985; --fault:#ff6a47; --topo:#4da3ff; --gold:#ffc24d;
+  --glass:rgba(15,37,64,.55); --shadow:0 24px 60px -24px rgba(0,0,0,.7);
+}
+:root[data-theme="light"]{
+  --bg:#eef3fa; --bg-2:#e6edf7; --panel:#ffffff; --panel-2:#f4f8fd;
+  --line:#d3dfee; --line-soft:#e2eaf4;
+  --ink:#0d223c; --ink-2:#42597a; --ink-3:#7089a6;
+  --brand:#0a9e73; --brand-deep:#0a9e73; --fault:#e14a2b; --topo:#2b7fe0; --gold:#c98a12;
+  --glass:rgba(255,255,255,.7); --shadow:0 24px 60px -30px rgba(21,50,90,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);
+  line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+h1,h2,h3,h4{margin:0;line-height:1.08;letter-spacing:-.02em;text-wrap:balance;font-weight:800}
+p{margin:0}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
+.mono{font-family:var(--mono)}
+.eyebrow{
+  font-family:var(--mono);font-size:12px;letter-spacing:.28em;text-transform:uppercase;
+  color:var(--brand);font-weight:600;display:inline-flex;align-items:center;gap:10px;
+}
+.eyebrow::before{content:"";width:24px;height:1px;background:var(--brand);opacity:.7}
+.muted{color:var(--ink-2)}
+
+/* ---------- NAV ---------- */
+.nav{
+  position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);
+  background:color-mix(in srgb,var(--bg) 78%,transparent);
+  border-bottom:1px solid var(--line-soft);
+}
+.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:66px;gap:20px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.04em;font-size:18px}
+.brand .logo{width:30px;height:30px;flex:none}
+.brand small{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--ink-3);display:block;font-weight:600;margin-top:-2px}
+.nav-links{display:flex;gap:26px;align-items:center}
+.nav-links a{font-size:13.5px;color:var(--ink-2);font-weight:500;transition:color .2s}
+.nav-links a:hover{color:var(--ink)}
+.nav-cta{
+  font-family:var(--mono);font-size:12px;letter-spacing:.05em;padding:9px 16px;border-radius:8px;
+  background:var(--brand);color:#04231a;font-weight:700;border:1px solid transparent;
+}
+.theme-btn{
+  background:transparent;border:1px solid var(--line);color:var(--ink-2);width:34px;height:34px;
+  border-radius:8px;cursor:pointer;display:grid;place-items:center;font-size:15px
+}
+@media(max-width:860px){.nav-links a:not(.nav-cta){display:none}}
+
+/* ---------- HERO ---------- */
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line-soft)}
+#gridCanvas{position:absolute;inset:0;width:100%;height:100%;opacity:.9}
+.hero-fade{position:absolute;inset:0;background:
+  radial-gradient(1200px 600px at 78% 8%,color-mix(in srgb,var(--brand) 12%,transparent),transparent 60%),
+  linear-gradient(180deg,transparent 35%,var(--bg) 98%);pointer-events:none}
+.hero .wrap{position:relative;z-index:2;padding:78px 24px 96px}
+.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center}
+@media(max-width:940px){.hero-grid{grid-template-columns:1fr;gap:34px}}
+.hero h1{font-size:clamp(38px,6vw,68px);font-weight:850;letter-spacing:-.035em}
+.hero h1 .fx{color:var(--fault)}
+.hero h1 .gx{color:var(--brand)}
+.hero-lead{font-size:clamp(16px,1.7vw,19px);color:var(--ink-2);max-width:33ch;margin-top:22px}
+.hero-cta{display:flex;gap:14px;margin-top:32px;flex-wrap:wrap}
+.btn{
+  padding:14px 22px;border-radius:11px;font-weight:700;font-size:15px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:9px;transition:transform .18s ease,box-shadow .2s;border:1px solid transparent
+}
+.btn:hover{transform:translateY(-2px)}
+.btn-primary{background:var(--brand);color:#04231a;box-shadow:0 14px 30px -12px color-mix(in srgb,var(--brand) 60%,transparent)}
+.btn-ghost{background:transparent;border-color:var(--line);color:var(--ink)}
+.hero-chips{display:flex;gap:10px;flex-wrap:wrap;margin-top:34px}
+.chip{
+  font-family:var(--mono);font-size:12px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);
+  color:var(--ink-2);background:var(--glass);display:inline-flex;gap:7px;align-items:center
+}
+.chip b{color:var(--brand);font-weight:700}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 25%,transparent)}
+.dot.fault{background:var(--fault);box-shadow:0 0 0 3px color-mix(in srgb,var(--fault) 25%,transparent)}
+
+/* hero side panel: live telemetry card */
+.telemetry{
+  background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:20px;
+  backdrop-filter:blur(10px);box-shadow:var(--shadow)
+}
+.telemetry .thead{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.telemetry .tag{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--ink-3);text-transform:uppercase}
+.live{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;color:var(--fault);font-weight:700}
+.live .pulse{width:8px;height:8px;border-radius:50%;background:var(--fault);animation:pulse 1.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--fault) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.tel-row{display:flex;justify-content:space-between;padding:9px 0;border-top:1px dashed var(--line);font-size:13.5px}
+.tel-row:first-of-type{border-top:none}
+.tel-row .k{color:var(--ink-2)}
+.tel-row .v{font-family:var(--mono);font-weight:700}
+.v.ok{color:var(--brand)} .v.bad{color:var(--fault)} .v.info{color:var(--topo)}
+
+/* ---------- SECTION SHELL ---------- */
+section{padding:92px 0;position:relative}
+.sec-head{max-width:720px;margin-bottom:46px}
+.sec-head h2{font-size:clamp(28px,3.6vw,42px);margin-top:16px}
+.sec-head p{color:var(--ink-2);font-size:17px;margin-top:16px}
+.snum{font-family:var(--mono);color:var(--ink-3);font-size:13px}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+
+/* ---------- PROBLEM DIPTYCH ---------- */
+.diptych{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:820px){.diptych{grid-template-columns:1fr}}
+.pcard{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.pcard .ico{width:44px;height:44px;border-radius:11px;display:grid;place-items:center;margin-bottom:18px;border:1px solid var(--line)}
+.pcard h3{font-size:21px;margin-bottom:10px}
+.pcard p{color:var(--ink-2);font-size:14.5px}
+.pcard ul{margin:14px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.pcard li{display:flex;gap:10px;font-size:14px;color:var(--ink-2)}
+.pcard li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--fault);margin-top:8px;flex:none}
+.pcard .viz{margin-top:22px}
+.bond{
+  margin-top:24px;background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--brand);
+  border-radius:14px;padding:20px 22px;display:flex;gap:16px;align-items:center
+}
+.bond .lg{font-size:26px;flex:none}
+.bond p{font-size:15px;color:var(--ink)}
+.bond b{color:var(--brand)}
+
+/* imbalance bars */
+.imbal{display:flex;align-items:flex-end;gap:8px;height:96px;margin-top:6px}
+.imbal .bar{flex:1;border-radius:5px 5px 0 0;background:var(--line);position:relative}
+.imbal .bar.normal{background:linear-gradient(180deg,var(--topo),color-mix(in srgb,var(--topo) 40%,transparent))}
+.imbal .bar.rare{background:linear-gradient(180deg,var(--fault),color-mix(in srgb,var(--fault) 40%,transparent))}
+.imbal-lab{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:8px}
+
+/* ---------- CLOSED LOOP (thesis) ---------- */
+.loop-wrap{background:
+  radial-gradient(700px 380px at 50% 30%,color-mix(in srgb,var(--topo) 9%,transparent),transparent 70%);
+  border:1px solid var(--line);border-radius:24px;padding:34px;box-shadow:var(--shadow);background-color:var(--panel)}
+.loop-svg{width:100%;height:auto;display:block}
+.loop-legend{display:flex;gap:22px;flex-wrap:wrap;justify-content:center;margin-top:20px;font-size:13px;color:var(--ink-2)}
+.loop-legend span{display:inline-flex;align-items:center;gap:8px}
+.lg-dot{width:11px;height:3px;border-radius:2px}
+.thesis{
+  margin-top:26px;text-align:center;max-width:760px;margin-left:auto;margin-right:auto;
+  font-size:clamp(17px,2vw,22px);font-weight:600;color:var(--ink)
+}
+.thesis b{color:var(--brand)}
+
+/* ---------- MODULES ---------- */
+.mods{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:820px){.mods{grid-template-columns:1fr}}
+.mod{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:30px;box-shadow:var(--shadow);display:flex;flex-direction:column}
+.mod .badge{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;padding:5px 11px;border-radius:8px;align-self:flex-start;margin-bottom:16px}
+.mod.a .badge{color:var(--brand);background:color-mix(in srgb,var(--brand) 13%,transparent);border:1px solid color-mix(in srgb,var(--brand) 35%,transparent)}
+.mod.b .badge{color:var(--topo);background:color-mix(in srgb,var(--topo) 13%,transparent);border:1px solid color-mix(in srgb,var(--topo) 35%,transparent)}
+.mod h3{font-size:24px}
+.mod .sub{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);margin:4px 0 14px}
+.mod p{color:var(--ink-2);font-size:14.5px}
+.mod .feat{margin:18px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:11px}
+.mod .feat li{font-size:13.5px;display:flex;gap:10px;color:var(--ink-2)}
+.mod .feat li::before{content:"▹";color:var(--brand)}
+.mod.b .feat li::before{color:var(--topo)}
+.mod .modviz{margin-top:auto;padding-top:22px}
+
+/* pipeline */
+.pipe{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:8px}
+@media(max-width:820px){.pipe{grid-template-columns:1fr 1fr}}
+.pstep{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;position:relative}
+.pstep .n{font-family:var(--mono);font-size:12px;color:var(--brand);font-weight:700}
+.pstep h4{font-size:15px;margin:8px 0 6px}
+.pstep p{font-size:12.5px;color:var(--ink-2)}
+.pstep .ar{position:absolute;right:-11px;top:50%;transform:translateY(-50%);color:var(--ink-3);z-index:3;font-size:14px}
+@media(max-width:820px){.pstep .ar{display:none}}
+
+/* ---------- HYPOTHESES ---------- */
+.hyps{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:820px){.hyps{grid-template-columns:1fr}}
+.hyp{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;gap:16px;align-items:flex-start}
+.hyp .id{font-family:var(--mono);font-weight:800;font-size:20px;color:var(--brand);flex:none;width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--brand) 12%,transparent);border:1px solid color-mix(in srgb,var(--brand) 30%,transparent)}
+.hyp h4{font-size:15px;margin-bottom:8px}
+.hyp .target{font-family:var(--mono);font-size:12px;color:var(--brand-deep);font-weight:700;display:inline-block;margin-top:4px;padding:3px 9px;border-radius:6px;background:color-mix(in srgb,var(--brand) 10%,transparent)}
+:root[data-theme="dark"] .hyp .target{color:var(--brand)}
+.contribs{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:24px}
+@media(max-width:820px){.contribs{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.contribs{grid-template-columns:1fr}}
+.contrib{background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:18px;font-size:13px;color:var(--ink-2)}
+.contrib .c-ico{color:var(--brand);font-family:var(--mono);font-weight:700;font-size:13px;margin-bottom:8px}
+
+/* ---------- TECH STACK ---------- */
+.stack{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:820px){.stack{grid-template-columns:1fr}}
+.slayer{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
+.slayer h4{font-size:13px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:14px}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tag2{font-size:12.5px;padding:6px 11px;border-radius:8px;background:var(--panel-2);border:1px solid var(--line);color:var(--ink);font-family:var(--mono)}
+
+/* ---------- MARKET ---------- */
+.market{background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+.mkt-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+@media(max-width:900px){.mkt-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.mkt-grid{grid-template-columns:1fr}}
+.mkt{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.mkt .val{font-size:26px;font-weight:850;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.mkt .name{font-size:13px;color:var(--ink-2);margin:6px 0 12px;min-height:34px}
+.mkt .cagr{font-family:var(--mono);font-size:12px;color:var(--brand);font-weight:700}
+.mkt .track{height:5px;border-radius:3px;background:var(--line);margin-top:12px;overflow:hidden}
+.mkt .fill{height:100%;background:linear-gradient(90deg,var(--brand),var(--topo));width:0;border-radius:3px;transition:width 1.4s cubic-bezier(.2,.7,.2,1)}
+.tr-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:40px;align-items:center}
+@media(max-width:820px){.tr-grid{grid-template-columns:1fr}}
+.tr-stats{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.tr-stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.tr-stat .big{font-size:23px;font-weight:850;color:var(--brand);letter-spacing:-.02em}
+.tr-stat .lab{font-size:12.5px;color:var(--ink-2);margin-top:5px}
+.rev{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--topo);border-radius:16px;padding:24px}
+.rev h4{font-size:16px;margin-bottom:12px}
+.rev p{font-size:14px;color:var(--ink-2);margin-bottom:10px}
+.rev .gap{color:var(--ink);font-weight:600}
+
+/* ---------- DEMO ---------- */
+.demo-steps{display:flex;flex-direction:column;gap:0;position:relative;margin-top:10px}
+.dstep{display:grid;grid-template-columns:56px 1fr;gap:20px;padding:18px 0;border-top:1px solid var(--line-soft)}
+.dstep:first-child{border-top:none}
+.dstep .num{font-family:var(--mono);font-weight:800;font-size:15px;color:var(--brand);width:44px;height:44px;border-radius:12px;display:grid;place-items:center;border:1px solid var(--line);background:var(--panel)}
+.dstep h4{font-size:16px;margin-bottom:5px}
+.dstep p{font-size:14px;color:var(--ink-2)}
+.wow{margin-top:26px;background:linear-gradient(120deg,color-mix(in srgb,var(--fault) 14%,var(--panel)),var(--panel));border:1px solid color-mix(in srgb,var(--fault) 35%,var(--line));border-radius:18px;padding:26px;display:flex;gap:18px;align-items:center}
+.wow .star{font-size:30px;flex:none}
+.wow p{font-size:15px;color:var(--ink)}
+.wow b{color:var(--fault)}
+
+/* ---------- OPS: timeline / team / budget ---------- */
+.ops{display:grid;grid-template-columns:1.3fr 1fr;gap:22px}
+@media(max-width:900px){.ops{grid-template-columns:1fr}}
+.panelcard{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;box-shadow:var(--shadow)}
+.panelcard h3{font-size:18px;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+.tl{display:flex;flex-direction:column;gap:0}
+.tlrow{display:grid;grid-template-columns:34px 78px 1fr;gap:12px;align-items:center;padding:11px 0;border-top:1px dashed var(--line);font-size:13.5px}
+.tlrow:first-child{border-top:none}
+.tlrow .w{font-family:var(--mono);font-weight:800;color:var(--brand);font-size:13px}
+.tlrow .dt{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+.tlrow.hi{background:color-mix(in srgb,var(--brand) 8%,transparent);border-radius:8px;margin:0 -8px;padding-left:8px;padding-right:8px}
+.tlrow.hi .task{color:var(--ink);font-weight:600}
+.tlrow .task{color:var(--ink-2)}
+.budget{display:flex;flex-direction:column;gap:11px}
+.brow{display:flex;flex-direction:column;gap:6px}
+.brow .top{display:flex;justify-content:space-between;font-size:13px}
+.brow .amt{font-family:var(--mono);font-weight:700}
+.brow .bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden}
+.brow .bf{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--brand),var(--brand-deep));transition:width 1.2s ease}
+.btotal{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding-top:14px;border-top:1px solid var(--line)}
+.btotal .t{font-size:14px;color:var(--ink-2)}
+.btotal .tv{font-size:24px;font-weight:850;color:var(--brand);font-family:var(--mono)}
+.team{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+@media(max-width:520px){.team{grid-template-columns:1fr}}
+.tmember{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:15px}
+.tmember .r{font-family:var(--mono);font-size:11px;color:var(--brand);font-weight:700;letter-spacing:.05em}
+.tmember p{font-size:12.5px;color:var(--ink-2);margin-top:6px}
+
+/* ---------- CTA / FOOTER ---------- */
+.cta{background:
+  radial-gradient(800px 400px at 50% 0%,color-mix(in srgb,var(--brand) 14%,transparent),transparent 60%);
+  text-align:center;border-top:1px solid var(--line-soft)}
+.cta h2{font-size:clamp(30px,4.5vw,52px);max-width:16ch;margin:0 auto 20px}
+.cta p{color:var(--ink-2);max-width:52ch;margin:0 auto 30px;font-size:17px}
+.kpi-row{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:40px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 24px;min-width:150px}
+.kpi .kv{font-size:28px;font-weight:850;color:var(--brand);letter-spacing:-.02em}
+.kpi .kl{font-size:12.5px;color:var(--ink-2);margin-top:4px}
+/* ---------- CHART TOKENS (validated: dataviz 6-check) ---------- */
+:root{--ch-blue:#2b7fe0;--ch-red:#d13b20;--ch-green:#0a9e73}
+@media (prefers-color-scheme: dark){:root{--ch-blue:#3b8fe8;--ch-red:#f25a38;--ch-green:#12a87b}}
+:root[data-theme="dark"]{--ch-blue:#3b8fe8;--ch-red:#f25a38;--ch-green:#12a87b}
+:root[data-theme="light"]{--ch-blue:#2b7fe0;--ch-red:#d13b20;--ch-green:#0a9e73}
+
+/* ---------- RESULTS ---------- */
+.rtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+@media(max-width:900px){.rtiles{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.rtiles{grid-template-columns:1fr}}
+.rtile{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;position:relative;overflow:hidden}
+.rtile::after{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--brand),transparent)}
+.rtile .rv{font-size:34px;font-weight:850;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.rtile .rl{font-size:13px;color:var(--ink-2);margin-top:6px}
+.rtile .rt{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;font-weight:700;margin-top:12px;padding:4px 9px;border-radius:99px;color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,transparent);border:1px solid color-mix(in srgb,var(--brand) 30%,transparent)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px}
+@media(max-width:900px){.charts{grid-template-columns:1fr}}
+.chartcard{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}
+.chartcard h4{font-size:15.5px;margin-bottom:2px}
+.chartcard .csub{font-size:12.5px;color:var(--ink-3);margin-bottom:14px}
+.chartcard svg{width:100%;height:auto;display:block}
+.chartcard svg text{font-family:var(--font)}
+.cleg{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
+.cleg span{display:inline-flex;align-items:center;gap:7px}
+.cleg .sw{width:12px;height:12px;border-radius:4px}
+.ctip{position:fixed;z-index:99;pointer-events:none;background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:12px;color:var(--ink);box-shadow:var(--shadow);opacity:0;transition:opacity .12s;max-width:240px}
+.ctip b{font-family:var(--mono)}
+.ctip.on{opacity:1}
+.charts>*,.sim-grid>*,.rtiles>*{min-width:0}
+.qscroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.qtable{width:100%;min-width:560px;border-collapse:collapse;font-size:12.5px}
+.qtable th{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+.qtable td{padding:8px;border-bottom:1px dashed var(--line-soft);color:var(--ink-2)}
+.qtable td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.qtable .qb{display:flex;align-items:center;gap:7px}
+.qtable .qbar{flex:1;height:5px;border-radius:3px;background:var(--line);overflow:hidden;min-width:34px}
+.qtable .qbf{height:100%;border-radius:3px;background:var(--ch-green)}
+.qtable .qv{font-family:var(--mono);font-size:11.5px;min-width:32px;text-align:right}
+.quota-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.quota-chips .chip b{color:var(--gold)}
+.rnote{margin-top:22px;background:var(--panel-2);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:12px;padding:16px 18px;font-size:13.5px;color:var(--ink-2)}
+.rnote b{color:var(--ink)}
+.hres{display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-family:var(--mono);font-size:12px;font-weight:800;padding:5px 11px;border-radius:8px;color:var(--brand);background:color-mix(in srgb,var(--brand) 13%,transparent);border:1px solid color-mix(in srgb,var(--brand) 35%,transparent)}
+:root[data-theme="light"] .hres{color:var(--brand-deep)}
+
+/* ---------- SIM PLAYER ---------- */
+.sim-wrap{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:var(--shadow)}
+.sim-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.sim-tabs{display:inline-flex;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.sim-tabs button{background:transparent;border:0;color:var(--ink-2);font-size:13px;font-weight:600;padding:9px 15px;cursor:pointer;font-family:var(--font)}
+.sim-tabs button.on{background:color-mix(in srgb,var(--topo) 16%,transparent);color:var(--ink)}
+.sim-scen{display:flex;gap:8px;flex-wrap:wrap}
+.sim-scen button{background:var(--panel-2);border:1px solid var(--line);border-radius:99px;color:var(--ink-2);font-size:12.5px;padding:8px 13px;cursor:pointer;display:inline-flex;gap:7px;align-items:center;font-family:var(--font)}
+.sim-scen button .d{width:8px;height:8px;border-radius:50%}
+.sim-scen button.on{border-color:var(--fault);color:var(--ink);background:color-mix(in srgb,var(--fault) 10%,transparent)}
+.sim-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px}
+@media(max-width:900px){.sim-grid{grid-template-columns:1fr}}
+.sim-stage{background:var(--bg-2);border:1px solid var(--line-soft);border-radius:16px;padding:10px;position:relative}
+.sim-stage svg{width:100%;height:auto;display:block}
+.sim-stage .stg-lab{position:absolute;top:12px;left:14px;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;color:var(--ink-3);text-transform:uppercase}
+.sim-side{display:flex;flex-direction:column;gap:12px}
+.sim-tel{background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:16px}
+.sim-tel .tel-row{font-size:13px;padding:7px 0}
+.sim-verdict{background:linear-gradient(120deg,color-mix(in srgb,var(--brand) 13%,var(--panel-2)),var(--panel-2));border:1px solid color-mix(in srgb,var(--brand) 35%,var(--line));border-radius:14px;padding:16px;font-size:13.5px;color:var(--ink-2);min-height:74px;transition:opacity .4s}
+.sim-verdict b{color:var(--brand)}
+.sim-verdict .vv{font-family:var(--mono)}
+.sim-verdict.wait{opacity:.55}
+.sim-ctrl{display:flex;gap:12px;align-items:center;margin-top:16px}
+.play-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--brand);color:#04231a;font-size:16px;cursor:pointer;display:grid;place-items:center;flex:none;font-weight:800}
+.play-btn:disabled{opacity:.5;cursor:default}
+.sim-ctrl input[type=range]{flex:1;accent-color:var(--brand)}
+.sim-t{font-family:var(--mono);font-size:12px;color:var(--ink-2);min-width:74px;text-align:right}
+.sim-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--ink-3)}
+.sim-legend span{display:inline-flex;align-items:center;gap:7px}
+.sim-legend .grad{width:64px;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--line),var(--gold),var(--fault))}
+.sim-legend .ring{width:12px;height:12px;border-radius:50%;border:2.5px solid var(--brand)}
+.sim-legend .ringp{width:12px;height:12px;border-radius:50%;border:2.5px dashed var(--fault)}
+.strip{background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:14px}
+.strip h5{font-size:12px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:0 0 8px;font-weight:600}
+.strip svg{width:100%;height:auto;display:block}
+
+footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-2)}
+.foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.foot .refs{font-size:11.5px;color:var(--ink-3);font-family:var(--mono);max-width:560px;line-height:1.8}
+.foot .refs a{color:var(--ink-3);border-bottom:1px solid var(--line)}
+.footbrand{font-size:13px;color:var(--ink-2)}
+.footbrand .brand{margin-bottom:10px}
+</style>
+
+<!-- ===================== NAV ===================== -->
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg class="logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M16 2 L28 8 V17 C28 24 22.5 28.5 16 31 C9.5 28.5 4 24 4 17 V8 Z" stroke="var(--brand)" stroke-width="1.6" fill="color-mix(in srgb,var(--brand) 10%,transparent)"/>
+        <circle cx="16" cy="15" r="3.1" fill="var(--brand)"/>
+        <circle cx="9" cy="11" r="1.7" fill="var(--topo)"/>
+        <circle cx="23" cy="11" r="1.7" fill="var(--topo)"/>
+        <circle cx="10.5" cy="21" r="1.7" fill="var(--fault)"/>
+        <circle cx="21.5" cy="21" r="1.7" fill="var(--topo)"/>
+        <path d="M16 15 L9 11 M16 15 L23 11 M16 15 L10.5 21 M16 15 L21.5 21" stroke="var(--brand)" stroke-width="1" opacity=".7"/>
+      </svg>
+      <span>SENTINEL<small>GRID FAULT INTELLIGENCE</small></span>
+    </a>
+    <div class="nav-links">
+      <a href="#problem">Sorun</a>
+      <a href="#loop">Konsept</a>
+      <a href="#results">Sonuçlar</a>
+      <a href="#sim">Simülasyon</a>
+      <a href="#modules">Modüller</a>
+      <a href="#demo">Demo</a>
+      <button class="theme-btn" id="themeBtn" title="Tema değiştir" aria-label="Tema değiştir">◐</button>
+      <a href="#cta" class="nav-cta">Sunum Talebi</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ===================== HERO ===================== -->
+<header class="hero" id="top">
+  <canvas id="gridCanvas"></canvas>
+  <div class="hero-fade"></div>
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow">Sentetik veri × Fizik-bilgili graf teşhis</span>
+        <h1>Görmediği arızayı <span class="gx">üretir.</span><br>Hiç tanımadığı şebekede <span class="fx">bulur.</span></h1>
+        <p class="hero-lead">SENTINEL, arıza verisini üreten motoru ve arızanın kaynağını graf üzerinde bulan teşhis modelini <b>tek kapalı döngüde</b> birleştirir. İlk tam koşu tamamlandı — <b>dört hipotezin dördü de doğrulandı.</b></p>
+        <div class="hero-cta">
+          <a href="#results" class="btn btn-primary">Sonuçları gör →</a>
+          <a href="#sim" class="btn btn-ghost">Simülasyonu izle</a>
+        </div>
+        <div class="hero-chips">
+          <span class="chip"><span class="dot"></span> FaultVerse <b>üretir</b></span>
+          <span class="chip"><span class="dot fault"></span> TopoFault <b>konumlandırır</b></span>
+          <span class="chip">Görülmemiş topolojide <b>%91,6</b> · hedef %80</span>
+          <span class="chip">Hipotezler <b>4/4 ✓</b></span>
+        </div>
+      </div>
+      <div class="reveal">
+        <div class="telemetry">
+          <div class="thead">
+            <span class="tag">SENTINEL · CANLI PANEL</span>
+            <span class="live"><span class="pulse"></span>ARIZA</span>
+          </div>
+          <div class="tel-row"><span class="k">Şebeke topolojisi</span><span class="v info">CIGRE MV · görülmemiş</span></div>
+          <div class="tel-row"><span class="k">Sentetik sinyal kalitesi</span><span class="v ok" id="telQ">0.72–0.77 ✓</span></div>
+          <div class="tel-row"><span class="k">Tespit edilen kaynak</span><span class="v bad" id="telNode">Düğüm #14 ✓</span></div>
+          <div class="tel-row"><span class="k">Güven skoru</span><span class="v ok" id="telConf">%79.4 ± 12</span></div>
+          <div class="tel-row"><span class="k">Kirchhoff residüeli</span><span class="v info">kaynakta tepe ✓</span></div>
+          <div class="tel-row"><span class="k">Hop-mesafe hatası</span><span class="v ok">0 düğüm</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== PROBLEM ===================== -->
+<section id="problem">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">01 — Sorun</span></span>
+      <h2>İki ayrı ama iç içe geçmiş problem</h2>
+      <p>Endüstriyel arıza teşhisini yıllardır tıkayan iki darboğaz var. Ayrı ayrı çözmeye çalışmak ikisini de yarım bırakıyor.</p>
+    </div>
+    <div class="diptych">
+      <div class="pcard reveal">
+        <div class="ico" style="color:var(--fault)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 20h18M6 20V10m4 10V6m4 14v-8m4 8V4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <h3>Veri kıtlığı ve dengesizliği</h3>
+        <p>Gerçek arızalar seyrek, tehlikeli ve pahalı. Modeller ezici çoğunluğu "normal" olan dengesiz veriyle eğitiliyor — nadir arıza sınıflarını hiç öğrenemiyor.</p>
+        <ul>
+          <li>Şirketler arıza kayıtlarını güvenlik ve ticari sır nedeniyle paylaşmıyor.</li>
+          <li>Zengin, ortak veri kümeleri hiç oluşmuyor.</li>
+        </ul>
+        <div class="viz">
+          <div class="imbal" aria-hidden="true">
+            <div class="bar normal" style="height:96%"></div>
+            <div class="bar normal" style="height:88%"></div>
+            <div class="bar normal" style="height:92%"></div>
+            <div class="bar normal" style="height:80%"></div>
+            <div class="bar rare" style="height:12%"></div>
+            <div class="bar rare" style="height:8%"></div>
+            <div class="bar rare" style="height:14%"></div>
+          </div>
+          <div class="imbal-lab"><span>◼ Normal örnekler (bol)</span><span>◼ Nadir arıza (kıt)</span></div>
+        </div>
+      </div>
+      <div class="pcard reveal">
+        <div class="ico" style="color:var(--topo)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="5" r="2.4" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="18" r="2.4" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="18" r="2.4" stroke="currentColor" stroke-width="2"/><path d="M12 7.4 7 15.5M12 7.4l5 8.1M7.4 18h9.2" stroke="currentColor" stroke-width="2"/></svg>
+        </div>
+        <h3>Arıza yerini sistem düzeyinde bulmak</h3>
+        <p>Bir arızanın etkisi komşu düğümlere yayılır; tek sensöre bakmak kaynağı yanıltıcı biçimde işaret eder.</p>
+        <ul>
+          <li>Klasik yöntemler her tesise özel kural ister.</li>
+          <li>Yeni bir topolojiye taşınınca baştan ayarlanması gerekir.</li>
+        </ul>
+        <div class="viz">
+          <svg viewBox="0 0 320 118" width="100%" aria-hidden="true">
+            <g stroke="var(--line)" stroke-width="1.5">
+              <line x1="60" y1="30" x2="160" y2="30"/><line x1="160" y1="30" x2="260" y2="30"/>
+              <line x1="160" y1="30" x2="110" y2="88"/><line x1="160" y1="30" x2="210" y2="88"/>
+              <line x1="110" y1="88" x2="60" y2="88"/><line x1="210" y1="88" x2="260" y2="88"/>
+            </g>
+            <circle cx="160" cy="30" r="10" fill="var(--fault)"/>
+            <circle cx="160" cy="30" r="10" fill="none" stroke="var(--fault)" stroke-width="2"><animate attributeName="r" values="10;22;10" dur="2.4s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0;.9" dur="2.4s" repeatCount="indefinite"/></circle>
+            <g fill="var(--topo)"><circle cx="60" cy="30" r="6"/><circle cx="260" cy="30" r="6"/><circle cx="110" cy="88" r="6"/><circle cx="210" cy="88" r="6"/><circle cx="60" cy="88" r="6"/><circle cx="260" cy="88" r="6"/></g>
+            <text x="160" y="15" fill="var(--fault)" font-size="9" text-anchor="middle" font-family="var(--mono)">gerçek kaynak</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="bond reveal">
+      <span class="lg">🔗</span>
+      <p><b>Neden birlikte?</b> Sorun 2'yi çözen graf modeli, Sorun 1 yüzünden yeterli ve dengeli veri bulamaz. FaultVerse bu veriyi üretir; TopoFault üretilen verinin kalitesini kullanım anında ölçer. <b>İki sistem birbirinin eksik halkasıdır.</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== CLOSED LOOP ===================== -->
+<section id="loop" style="background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)">
+  <div class="wrap">
+    <div class="sec-head reveal" style="max-width:760px">
+      <span class="eyebrow"><span class="snum">02 — Konsept</span></span>
+      <h2>Üret · Doğrula · Konumlandır · Geri besle</h2>
+      <p>SENTINEL iki modülü, paylaşılan bir <b>şebeke dijital ikizi</b> üzerinden birbirine bağlar ve aralarında iki yönlü bir bilgi akışı kurar.</p>
+    </div>
+    <div class="loop-wrap reveal">
+      <svg class="loop-svg" viewBox="0 0 900 340" role="img" aria-label="SENTINEL kapalı döngü mimarisi">
+        <defs>
+          <marker id="arw" markerWidth="9" markerHeight="9" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="var(--brand)"/></marker>
+          <marker id="arw2" markerWidth="9" markerHeight="9" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="var(--gold)"/></marker>
+        </defs>
+        <!-- forward flow path -->
+        <path d="M235 118 C 360 78, 540 78, 665 118" fill="none" stroke="var(--brand)" stroke-width="2.5" marker-end="url(#arw)" opacity=".65"/>
+        <path d="M235 118 C 360 78, 540 78, 665 118" fill="none" stroke="var(--brand)" stroke-width="2.5" stroke-dasharray="7 13" opacity="1"><animate attributeName="stroke-dashoffset" values="60;0" dur="1.4s" repeatCount="indefinite"/></path>
+        <!-- backward flow path -->
+        <path d="M665 222 C 540 262, 360 262, 235 222" fill="none" stroke="var(--gold)" stroke-width="2.5" marker-end="url(#arw2)" opacity=".55"/>
+        <path d="M665 222 C 540 262, 360 262, 235 222" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-dasharray="6 14" opacity=".95"><animate attributeName="stroke-dashoffset" values="0;60" dur="1.8s" repeatCount="indefinite"/></path>
+
+        <!-- module A box -->
+        <g>
+          <rect x="40" y="96" width="200" height="148" rx="16" fill="var(--panel)" stroke="var(--brand)" stroke-width="1.5"/>
+          <text x="140" y="128" text-anchor="middle" fill="var(--brand)" font-size="12" font-family="var(--mono)" letter-spacing="1">MODÜL A</text>
+          <text x="140" y="154" text-anchor="middle" fill="var(--ink)" font-size="19" font-weight="800">FaultVerse</text>
+          <text x="140" y="176" text-anchor="middle" fill="var(--ink-2)" font-size="11">Sentetik veri motoru</text>
+          <text x="140" y="200" text-anchor="middle" fill="var(--ink-3)" font-size="10">Fizik simülasyonu +</text>
+          <text x="140" y="215" text-anchor="middle" fill="var(--ink-3)" font-size="10">üretken model (VAE/GAN)</text>
+        </g>
+        <!-- center twin -->
+        <g>
+          <circle cx="450" cy="170" r="52" fill="var(--panel-2)" stroke="var(--topo)" stroke-width="1.5"/>
+          <text x="450" y="160" text-anchor="middle" fill="var(--topo)" font-size="10.5" font-family="var(--mono)">DİJİTAL</text>
+          <text x="450" y="176" text-anchor="middle" fill="var(--topo)" font-size="10.5" font-family="var(--mono)">İKİZ</text>
+          <text x="450" y="193" text-anchor="middle" fill="var(--ink-3)" font-size="9">(graf)</text>
+          <g stroke="var(--topo)" stroke-width="1" opacity=".8">
+            <line x1="450" y1="170" x2="420" y2="140"/><line x1="450" y1="170" x2="482" y2="142"/><line x1="450" y1="170" x2="428" y2="202"/><line x1="450" y1="170" x2="478" y2="200"/>
+          </g>
+          <circle cx="420" cy="140" r="3.5" fill="var(--topo)"/><circle cx="482" cy="142" r="3.5" fill="var(--topo)"/><circle cx="428" cy="202" r="3.5" fill="var(--fault)"/><circle cx="478" cy="200" r="3.5" fill="var(--topo)"/>
+        </g>
+        <!-- module B box -->
+        <g>
+          <rect x="660" y="96" width="200" height="148" rx="16" fill="var(--panel)" stroke="var(--topo)" stroke-width="1.5"/>
+          <text x="760" y="128" text-anchor="middle" fill="var(--topo)" font-size="12" font-family="var(--mono)" letter-spacing="1">MODÜL B</text>
+          <text x="760" y="154" text-anchor="middle" fill="var(--ink)" font-size="19" font-weight="800">TopoFault</text>
+          <text x="760" y="176" text-anchor="middle" fill="var(--ink-2)" font-size="11">Graf tabanlı teşhis</text>
+          <text x="760" y="200" text-anchor="middle" fill="var(--ink-3)" font-size="10">Fizik-bilgili GNN +</text>
+          <text x="760" y="215" text-anchor="middle" fill="var(--ink-3)" font-size="10">konumlandırma</text>
+        </g>
+        <!-- flow labels -->
+        <text x="450" y="70" text-anchor="middle" fill="var(--brand)" font-size="11.5" font-family="var(--mono)" font-weight="700">İLERİ ▸ üretilen sinyaller grafa enjekte</text>
+        <text x="450" y="292" text-anchor="middle" fill="var(--gold)" font-size="11.5" font-family="var(--mono)" font-weight="700">◂ GERİ · downstream doğrulama + nadir sınıf talebi</text>
+      </svg>
+      <div class="loop-legend">
+        <span><span class="lg-dot" style="background:var(--brand)"></span> İleri akış: veri üretimi → teşhis</span>
+        <span><span class="lg-dot" style="background:var(--gold)"></span> Geri akış: teşhis başarısı → veri motoruna geri bildirim</span>
+      </div>
+    </div>
+    <p class="thesis reveal">"İyi bir teşhis modeli iyi veri ister; iyi sentetik veri ise onu kullanacak bir teşhis görevinden gelen geri bildirimle olgunlaşır." — <b>SENTINEL bu iki ihtiyacı kapalı bir döngüye bağlar.</b></p>
+  </div>
+</section>
+
+<!-- ===================== MODULES ===================== -->
+<section id="modules">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">03 — Teknik tasarım</span></span>
+      <h2>İki modül, çift fizik tutarlılığı</h2>
+      <p>FaultVerse sinyal düzeyinde fiziği <b>doğrular</b>; TopoFault sistem düzeyinde fiziği <b>gömer</b>. Platform iki farklı ölçekte fiziksel gerçekliğe bağlı kalır — saf veri-güdümlü sistemlerin en zayıf noktası burada kapanır.</p>
+    </div>
+    <div class="mods">
+      <div class="mod a reveal">
+        <span class="badge">Modül A</span>
+        <h3>FaultVerse</h3>
+        <div class="sub">Sentetik veri motoru</div>
+        <p>Fizik modeli "sağlıklı" davranışın ve temel arıza mekaniğinin iskeletini kurar; üretken modeller bunu gerçekçi çeşitlilik ve şiddet seviyeleriyle zenginleştirir. Üretilen her veri, gerçek arıza veri kümelerine karşı <b>beş boyutta</b> puanlanır — yalnızca eşiği geçen veri döngüye girer.</p>
+        <ul class="feat">
+          <li>Fizik tabanlı simülasyon: pandapower / PyPSA</li>
+          <li>Üretken modeller: VAE / koşullu VAE, GAN / TimeGAN, diffusion</li>
+          <li>Beş boyutlu kalite skoru + veri kartı / köken takibi</li>
+          <li>Nadir ve şiddetli arıza sınıflarını hedefli üretim</li>
+        </ul>
+        <div class="modviz">
+          <svg viewBox="0 0 340 96" width="100%" aria-hidden="true">
+            <polyline points="0,60 30,58 45,20 60,90 75,40 90,62 130,60" fill="none" stroke="var(--brand)" stroke-width="2"/>
+            <polyline points="130,60 170,60 185,30 200,80 215,45 230,58 260,60" fill="none" stroke="var(--brand)" stroke-width="2" opacity=".6"/>
+            <polyline points="260,60 300,60 312,42 325,72 340,58" fill="none" stroke="var(--brand)" stroke-width="2" opacity=".35"/>
+            <rect x="0" y="4" width="340" height="88" fill="none"/>
+            <text x="2" y="90" fill="var(--ink-3)" font-size="9" font-family="var(--mono)">üretilen arıza dalga biçimi · kalite ✓</text>
+          </svg>
+        </div>
+      </div>
+      <div class="mod b reveal">
+        <span class="badge">Modül B</span>
+        <h3>TopoFault</h3>
+        <div class="sub">Teşhis ve konumlandırma</div>
+        <p>Tesis bir graf olarak temsil edilir; uzay-zamansal bir GNN her düğüm için arıza olasılığı üretir, en yüksek olasılıklı düğüm <b>kaynak</b> olarak işaretlenir. Kayıp fonksiyonuna Kirchhoff / güç akışı residüeli eklenir (PINN); belirsizlik ve GNNExplainer ile karar gerekçesi <b>Türkçe</b> sunulur.</p>
+        <ul class="feat">
+          <li>Graf öğrenme: GraphSAGE / GAT + zamansal kodlayıcı</li>
+          <li>Fizik-bilgili kayıp: Kirchhoff / güç akışı residüeli</li>
+          <li>Belirsizlik kalibrasyonu + açıklanabilirlik (GNNExplainer)</li>
+          <li>Inductive genelleme: görülmemiş topolojide çalışır</li>
+        </ul>
+        <div class="modviz">
+          <svg viewBox="0 0 340 96" width="100%" aria-hidden="true">
+            <g stroke="var(--line)" stroke-width="1.4">
+              <line x1="40" y1="30" x2="120" y2="48"/><line x1="120" y1="48" x2="200" y2="26"/><line x1="120" y1="48" x2="170" y2="78"/><line x1="200" y1="26" x2="280" y2="44"/><line x1="170" y1="78" x2="250" y2="76"/><line x1="280" y1="44" x2="250" y2="76"/>
+            </g>
+            <g fill="var(--topo)"><circle cx="40" cy="30" r="6"/><circle cx="200" cy="26" r="6"/><circle cx="280" cy="44" r="6"/><circle cx="250" cy="76" r="6"/><circle cx="170" cy="78" r="6"/></g>
+            <circle cx="120" cy="48" r="9" fill="var(--fault)"/>
+            <circle cx="120" cy="48" r="9" fill="none" stroke="var(--fault)" stroke-width="2"><animate attributeName="r" values="9;18;9" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0;1" dur="2s" repeatCount="indefinite"/></circle>
+            <text x="120" y="30" fill="var(--fault)" font-size="9" text-anchor="middle" font-family="var(--mono)">kaynak · %92</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- pipeline -->
+    <div class="sec-head reveal" style="margin-top:64px;margin-bottom:24px">
+      <h3 style="font-size:22px">Uçtan uca akış</h3>
+    </div>
+    <div class="pipe">
+      <div class="pstep reveal"><div class="n">01</div><h4>Simüle şebeke</h4><p>pandapower ile şebeke + arıza senaryoları.</p><span class="ar">→</span></div>
+      <div class="pstep reveal"><div class="n">02</div><h4>Sentetik üretim</h4><p>FaultVerse nadir arıza sinyalleri üretir + kalite doğrular.</p><span class="ar">→</span></div>
+      <div class="pstep reveal"><div class="n">03</div><h4>Grafa enjeksiyon</h4><p>Sinyaller düğüm özniteliklerine yazılır, köken izlenir.</p><span class="ar">→</span></div>
+      <div class="pstep reveal"><div class="n">04</div><h4>Konumlandırma</h4><p>TopoFault fizik-bilgili GNN ile kaynağı bulur.</p><span class="ar">→</span></div>
+      <div class="pstep reveal"><div class="n">05</div><h4>Geri besleme</h4><p>Zayıf sınıflar FaultVerse'e geri bildirilir.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== RESULTS (REAL DATA) ===================== -->
+<section id="results">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">04 — Sonuçlar · 27 Temmuz 2026</span></span>
+      <h2>Hedefler kondu. Ölçüldü. <span class="gx">Aşıldı.</span></h2>
+      <p><b>780 gerçek güç-akışı senaryosu</b> simüle edildi, 8 model eğitildi. Sistem IEEE 33-bus'ta eğitildi, eğitimde <b>hiç görmediği</b> CIGRE MV şebekesinde sınandı. Aşağıdaki her sayı <code style="font-family:var(--mono);font-size:.9em">outputs/report.json</code>'dan geliyor.</p>
+    </div>
+
+    <div class="rtiles">
+      <div class="rtile reveal"><div class="rv">%<span data-count="91.6" data-dec="1">91,6</span></div><div class="rl">Görülmemiş topolojide arıza yeri doğruluğu</div><span class="rt">✓ hedef ≥ %80</span></div>
+      <div class="rtile reveal"><div class="rv">+<span data-count="45.1" data-dec="1">45,1</span><span style="font-size:16px"> puan</span></div><div class="rl">Nadir sınıfta (faz dengesizliği) F1 artışı</div><span class="rt">✓ hedef ≥ +5</span></div>
+      <div class="rtile reveal"><div class="rv"><span data-count="0.988" data-dec="3">0,988</span></div><div class="rl">Arıza tespit F1 skoru</div><span class="rt">✓ hedef ≥ 0,90</span></div>
+      <div class="rtile reveal"><div class="rv"><span data-count="0.32" data-dec="2">0,32</span><span style="font-size:16px"> düğüm</span></div><div class="rl">Ortalama hop-mesafe hatası</div><span class="rt">✓ hedef ≤ 1</span></div>
+    </div>
+
+    <div class="charts">
+      <div class="chartcard reveal">
+        <h4>Ablasyon merdiveni — konum doğruluğu</h4>
+        <div class="csub">Her katmanın katkısı; kesikli çizgi %80 KPI eşiği</div>
+        <div id="chartAblation"></div>
+        <div class="cleg"><span><span class="sw" style="background:var(--ch-blue)"></span>Eğitim topolojisi (IEEE 33)</span><span><span class="sw" style="background:var(--ch-red)"></span>Görülmemiş topoloji (CIGRE MV)</span></div>
+      </div>
+      <div class="chartcard reveal">
+        <h4>Sentetik artırımın sınıf bazında F1 katkısı</h4>
+        <div class="csub">H1 · nadir sınıfta +45,1 puan — kapalı döngünün kanıtı</div>
+        <div id="chartClassF1"></div>
+        <div class="cleg"><span><span class="sw" style="background:var(--ch-blue)"></span>Yalnız gerçek veri</span><span><span class="sw" style="background:var(--ch-green)"></span>Gerçek + sentetik</span></div>
+      </div>
+      <div class="chartcard reveal">
+        <h4>TSTR — sentetik verinin aşağı-akış sınavı</h4>
+        <div class="csub">Aynı gerçek test kümesinde, eğitim verisi değişince makro F1</div>
+        <div id="chartTSTR"></div>
+      </div>
+      <div class="chartcard reveal">
+        <h4>FaultVerse 5 boyutlu kalite kartı</h4>
+        <div class="csub">Kabul eşiği 0,55 — dört sınıf da geçti; kotayı kapalı döngü belirledi</div>
+        <div id="qualityTable"></div>
+        <div class="quota-chips" id="quotaChips"></div>
+      </div>
+    </div>
+
+    <div class="rnote reveal">
+      <b>Dürüst dipnot:</b> "Yalnız sentetik" eğitim çöküyor (F1 0,05) — sentetik veri gerçeğin <b>yerine geçmiyor, onu tamamlıyor</b>. Bu, platformun etik konumlandırmasının ta kendisi: sentetik örnekler köken ve kalite kaydıyla saklanır, gerçek verinin tamamlayıcısı olarak etiketlenir. Ayrıca tüm bu koşular ücretsiz araçlarla, <b>bir dizüstü CPU'sunda</b> tamamlandı.
+    </div>
+  </div>
+</section>
+
+<!-- ===================== LIVE SIM ===================== -->
+<section id="sim" style="background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">05 — Canlı simülasyon</span></span>
+      <h2>Arıza doğar, yayılır — model yakalar</h2>
+      <p>Aşağıda gördüğünüz her şey <b>gerçek simülasyon verisi</b>: pandapower güç akışından gelen düğüm gerilimleri ve eğitilmiş TopoFault modelinin gerçek tahminleri. Oynatın; arızanın şebekeye yayılışını ve modelin kaynağı bulmasını izleyin.</p>
+    </div>
+    <div class="sim-wrap reveal">
+      <div class="sim-bar">
+        <div class="sim-tabs" id="simTabs" role="tablist" aria-label="Topoloji seçimi"></div>
+        <div class="sim-scen" id="simScen" role="group" aria-label="Arıza senaryosu seçimi"></div>
+      </div>
+      <div class="sim-grid">
+        <div>
+          <div class="sim-stage">
+            <span class="stg-lab" id="stageLab"></span>
+            <div id="simSvg"></div>
+          </div>
+          <div class="sim-ctrl">
+            <button class="play-btn" id="simPlay" aria-label="Oynat / duraklat">▶</button>
+            <input type="range" id="simSlider" min="0" max="23" value="0" step="1" aria-label="Zaman adımı">
+            <span class="sim-t" id="simT">t = 0 / 23</span>
+          </div>
+          <div class="sim-legend">
+            <span><span class="grad"></span> Gerilim sapması |Δv| (artan)</span>
+            <span><span class="ring"></span> Gerçek kaynak</span>
+            <span><span class="ringp"></span> TopoFault tahmini</span>
+            <span>◼ içi boş düğüm = enerjisiz</span>
+          </div>
+        </div>
+        <div class="sim-side">
+          <div class="sim-tel">
+            <div class="tel-row"><span class="k">Senaryo</span><span class="v bad" id="ssType">—</span></div>
+            <div class="tel-row"><span class="k">Şiddet</span><span class="v info" id="ssSev">—</span></div>
+            <div class="tel-row"><span class="k">Arıza düğümü (gizli)</span><span class="v info" id="ssTrue">—</span></div>
+            <div class="tel-row"><span class="k">En yüksek |Δv|</span><span class="v bad" id="ssMaxDev">—</span></div>
+          </div>
+          <div class="strip">
+            <h5 id="stripLab">Kaynak düğüm ölçümü · v (pu)</h5>
+            <div id="stripSvg"></div>
+          </div>
+          <div class="sim-verdict wait" id="simVerdict">Oynatma bitince TopoFault kararı burada görünecek…</div>
+        </div>
+      </div>
+    </div>
+    <p class="thesis reveal" style="font-size:15px;margin-top:22px">Model arıza elemanını hiç görmüyor — sensörler yalnızca gerilim/akış değişimini ölçüyor. Kaynağı, yayılan etkiden ve Kirchhoff residüelinden <b>geri çıkarıyor</b>.</p>
+  </div>
+</section>
+
+<!-- ===================== ACADEMIC ===================== -->
+<section id="academic" style="background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">06 — Akademik çerçeve</span></span>
+      <h2>Ölçülebilir dört hipotez — <span class="gx">dördü de doğrulandı</span></h2>
+      <p>Her iddia bir kabul ölçütüyle test edildi: ablasyon, TSTR/artırım, inductive test ve MC-dropout belirsizliği. İlk tam koşunun ölçümleri kartlarda.</p>
+    </div>
+    <div class="hyps">
+      <div class="hyp reveal"><div class="id">H1</div><div><h4>FaultVerse artırımı, nadir arıza sınıflarında TopoFault F1'ini anlamlı artırır.</h4><span class="target">Hedef · F1 artışı ≥ 5 puan</span><br><span class="hres">✓ DOĞRULANDI · +45,1 puan (0,44 → 0,89)</span></div></div>
+      <div class="hyp reveal"><div class="id">H2</div><div><h4>Fizik-bilgili kayıp, görülmemiş topolojide doğruluğu artırır.</h4><span class="target">Hedef · Inductive doğrulukta ≥ 4 puan</span><br><span class="hres">✓ DOĞRULANDI · +47,4 puan (0,43 → 0,91)</span></div></div>
+      <div class="hyp reveal"><div class="id">H3</div><div><h4>Sentetik artırım, aynı başarıyı daha az gerçek etiketle sağlar.</h4><span class="target">Hedef · %50 daha az etiketle eşdeğer F1</span><br><span class="hres">✓ DOĞRULANDI · yarım etiketle +5,4 puan daha iyi</span></div></div>
+      <div class="hyp reveal"><div class="id">H4</div><div><h4>Çift fizik tutarlılığı, fiziksel olarak imkânsız tahminleri azaltır.</h4><span class="target">Hedef · Kısıt ihlalinde belirgin düşüş</span><br><span class="hres">✓ DOĞRULANDI · ihlal oranı −0,126</span></div></div>
+    </div>
+    <div class="contribs">
+      <div class="contrib reveal"><div class="c-ico">01 ÖZGÜN</div>Üretken sentetik veri artırımının graf tabanlı konumlandırmaya katkısının nicel ölçümü.</div>
+      <div class="contrib reveal"><div class="c-ico">02 ÖZGÜN</div>Sinyal düzeyi ve sistem düzeyi fiziğini birleştiren çift fizik-tutarlılık yaklaşımı.</div>
+      <div class="contrib reveal"><div class="c-ico">03 ÖZGÜN</div>Sentetikle zenginleşen modelin görülmemiş topolojiye genelleme incelemesi.</div>
+      <div class="contrib reveal"><div class="c-ico">04 ÖZGÜN</div>Aşağı-akış görevine dayalı, kapalı döngü sentetik veri kalite metriği.</div>
+    </div>
+
+    <!-- tech stack -->
+    <div class="sec-head reveal" style="margin-top:64px;margin-bottom:24px"><h3 style="font-size:22px">Teknoloji yığını</h3></div>
+    <div class="stack">
+      <div class="slayer reveal"><h4>Simülasyon & veri</h4><div class="tags"><span class="tag2">pandapower</span><span class="tag2">PyPSA</span><span class="tag2">IEEE feeder'ları</span><span class="tag2">açık arıza veri kümeleri</span></div></div>
+      <div class="slayer reveal"><h4>Üretken modeller</h4><div class="tags"><span class="tag2">VAE / cVAE</span><span class="tag2">GAN / TimeGAN</span><span class="tag2">diffusion</span><span class="tag2">PyTorch</span></div></div>
+      <div class="slayer reveal"><h4>Graf öğrenme</h4><div class="tags"><span class="tag2">PyTorch Geometric</span><span class="tag2">DGL</span><span class="tag2">GraphSAGE</span><span class="tag2">GAT</span></div></div>
+      <div class="slayer reveal"><h4>Zamansal & fizik</h4><div class="tags"><span class="tag2">GRU</span><span class="tag2">temporal conv</span><span class="tag2">Kirchhoff residüeli (PINN)</span></div></div>
+      <div class="slayer reveal"><h4>Değerlendirme</h4><div class="tags"><span class="tag2">TSTR / artırım</span><span class="tag2">ablasyon</span><span class="tag2">belirsizlik</span><span class="tag2">GNNExplainer</span></div></div>
+      <div class="slayer reveal"><h4>Demo & altyapı</h4><div class="tags"><span class="tag2">Raspberry Pi</span><span class="tag2">LED şebeke maketi</span><span class="tag2">canlı panel</span><span class="tag2">bulut / yerel GPU</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== MARKET ===================== -->
+<section id="market" class="market">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">07 — Pazar & iş değeri</span></span>
+      <h2>Beş büyük pazarın kesişiminde</h2>
+      <p>SENTINEL; dijital ikiz, enerji yönetim sistemleri, kestirimci bakım, edge AI ve sentetik veri pazarlarının kesiştiği noktada konumlanır — geniş uygulama alanı, güçlü ticari zemin.</p>
+    </div>
+    <div class="mkt-grid">
+      <div class="mkt reveal"><div class="val">73,5<span style="font-size:14px"> Mr$</span></div><div class="name">Enerji yönetim sistemleri</div><div class="cagr">CAGR %15,5</div><div class="track"><div class="fill" data-w="50"></div></div></div>
+      <div class="mkt reveal"><div class="val">49,5<span style="font-size:14px"> Mr$</span></div><div class="name">Dijital ikiz</div><div class="cagr">CAGR %31,1</div><div class="track"><div class="fill" data-w="100"></div></div></div>
+      <div class="mkt reveal"><div class="val">21,8<span style="font-size:14px"> Mr$</span></div><div class="name">Edge AI (2025)</div><div class="cagr">CAGR ~%24</div><div class="track"><div class="fill" data-w="77"></div></div></div>
+      <div class="mkt reveal"><div class="val">13,9<span style="font-size:14px"> Mr$</span></div><div class="name">Kestirimci bakım</div><div class="cagr">CAGR %11,4</div><div class="track"><div class="fill" data-w="37"></div></div></div>
+      <div class="mkt reveal"><div class="val">0,71<span style="font-size:14px"> Mr$</span></div><div class="name">Sentetik veri</div><div class="cagr">CAGR %39,0</div><div class="track"><div class="fill" data-w="100"></div></div></div>
+    </div>
+
+    <div class="tr-grid">
+      <div class="reveal">
+        <h3 style="font-size:22px;margin-bottom:8px">Türkiye fırsatı</h3>
+        <p class="muted" style="font-size:14px;margin-bottom:20px">Yoğun bir sanayi tabanı ve büyüyen enerji verimliliği yatırımı, SENTINEL için yerel bir pazar zemini oluşturuyor.</p>
+        <div class="tr-stats">
+          <div class="tr-stat"><div class="big">413 OSB</div><div class="lab">68 binden fazla fabrika (Tem. 2025)</div></div>
+          <div class="tr-stat"><div class="big">15 M+</div><div class="lab">düşük verim sınıflı motor</div></div>
+          <div class="tr-stat"><div class="big">20,2 Mr$</div><div class="lab">2024–2030 enerji verimliliği hedefi</div></div>
+          <div class="tr-stat"><div class="big">2 Ağu 2026</div><div class="lab">AB AI Act şeffaflık yükümlülükleri</div></div>
+        </div>
+      </div>
+      <div class="rev reveal">
+        <h4>Rekabet, boşluk ve gelir modeli</h4>
+        <p><span class="gap">Boşluk:</span> Siemens, Schneider, ABB ve genel sentetik-veri platformları alanda var. Fakat sentetik veri üretimi ile sistem düzeyi graf teşhisini <b>tek platformda</b>, iki ölçekli fizik tutarlılığı ve <b>Türkçe açıklamayla</b> birleştiren kimse yok.</p>
+        <p><span class="gap">Hedef müşteri:</span> OSB fabrikaları, kampüs/hastane teknik işletmeleri, enerji verimliliği danışmanlıkları, sistem entegratörleri.</p>
+        <p><span class="gap">Gelir modeli:</span> pilot kurulum + site bazlı abonelik; veri motoru ayrı lisanslanabilir dikey ürün.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== DEMO ===================== -->
+<section id="demo">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">08 — Sahne demosu</span></span>
+      <h2>Beş dakikalık gösterim</h2>
+      <p>İki modülü de gösteren, tekrar edilebilir uçtan uca bir gösterim — veri üretiminden fiziksel LED maketine kadar.</p>
+    </div>
+    <div class="demo-steps">
+      <div class="dstep reveal"><div class="num">1</div><div><h4>Nadir arıza parametrelerle verilir</h4><p>FaultVerse'e yüksek şiddetli faz dengesizliği gibi bir senaryo girilir; saniyeler içinde sentetik sinyaller üretilir ve kalite skoru yeşile döner.</p></div></div>
+      <div class="dstep reveal"><div class="num">2</div><div><h4>Sinyaller grafa enjekte edilir</h4><p>Üretilen sinyaller canlı şebeke grafının ilgili düğümüne yazılır; ölçümler komşulara yayılır.</p></div></div>
+      <div class="dstep reveal"><div class="num">3</div><div><h4>TopoFault kaynağı bulur</h4><p>Yayılan sinyaller arasından doğru kaynak düğüm güven skoruyla işaretlenir; GNNExplainer gerekçeyi Türkçe gösterir.</p></div></div>
+      <div class="dstep reveal"><div class="num">4</div><div><h4>LED maketinde ışık yanar</h4><p>Model bir Raspberry Pi üzerinde çalışır ve LED maketinde arızalı düğümün ışığını kırmızı yakar.</p></div></div>
+      <div class="dstep reveal"><div class="num">5</div><div><h4>Görülmemiş topolojide tekrar</h4><p>Aynı akış, eğitimde hiç görülmemiş bir topolojide çalıştırılır ve kaynağı yine doğru bulur.</p></div></div>
+    </div>
+    <div class="wow reveal">
+      <span class="star">★</span>
+      <p><b>En çarpıcı an:</b> Ekipte kimsenin elinde o nadir arızanın gerçek verisi yokken, FaultVerse onu üretiyor, TopoFault hiç görmediği bir şebekede kaynağını doğru düğümde buluyor ve LED maketinde ışık yanıyor — <b>veri üretiminden fiziksel teşhise kadar tüm zincir tek gösterimde kanıtlanıyor.</b></p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== OPS ===================== -->
+<section id="ops" style="background:var(--bg-2);border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow"><span class="snum">09 — Uygulama</span></span>
+      <h2>Altı hafta, tek altyapı, 3.500 TL</h2>
+      <p>1 elektrik + 3 bilgisayar mühendisi. İşlem gücü ücretsiz (Colab/Kaggle — ilk tam koşu bir dizüstü CPU'sunda bile tamamlandı), yazılım tamamen açık kaynak: tek nakit kalem fiziksel demo kiti.</p>
+    </div>
+    <div class="ops">
+      <div class="panelcard reveal">
+        <h3>📅 Staj takvimi · 27 Tem – 4 Eyl 2026</h3>
+        <p class="muted" style="font-size:12.5px;margin:-8px 0 12px">Durum (27 Tem): uçtan uca hat çalışıyor, tüm KPI'lar ilk tam koşuda karşılandı — kalan haftalar derinleştirme, LED demo ve saha sunumuna ayrıldı.</p>
+        <div class="tl">
+          <div class="tlrow"><span class="w">H1</span><span class="dt">27–31 Tem</span><span class="task">Problem, veri şeması, IEEE feeder & senaryolar, ortam kurulumu</span></div>
+          <div class="tlrow"><span class="w">H2</span><span class="dt">1–7 Ağu</span><span class="task">Modül A: simülasyon, graf inşası, baseline teşhis modeli</span></div>
+          <div class="tlrow"><span class="w">H3</span><span class="dt">8–14 Ağu</span><span class="task">FaultVerse üretken model (VAE) + beş boyutlu kalite doğrulama</span></div>
+          <div class="tlrow"><span class="w">H4</span><span class="dt">15–21 Ağu</span><span class="task">TopoFault: uzay-zamansal GNN + fizik-bilgili (PINN) kayıp</span></div>
+          <div class="tlrow hi"><span class="w">H5</span><span class="dt">22–28 Ağu</span><span class="task">ENTEGRASYON: grafa enjeksiyon, artırımlı eğitim, inductive test</span></div>
+          <div class="tlrow"><span class="w">H6</span><span class="dt">29 Ağu–4 Eyl</span><span class="task">Değerlendirme (ablasyon/TSTR), canlı LED demo, rapor & web sitesi</span></div>
+        </div>
+        <div class="team">
+          <div class="tmember"><div class="r">ELEKTRİK MÜH.</div><p>Arıza senaryoları ve fizik kısıtlarına danışmanlık; LED maketi kurulumu ve elektriksel yorum.</p></div>
+          <div class="tmember"><div class="r">BM1 · FaultVerse</div><p>Üretken modeller, kalite metrikleri, sentetik üretim ve veri kartı.</p></div>
+          <div class="tmember"><div class="r">BM2 · TopoFault</div><p>Graf mimarisi, fizik-bilgili kayıp, belirsizlik ve inductive genelleme.</p></div>
+          <div class="tmember"><div class="r">BM3 · Entegrasyon</div><p>Veri sözleşmesi, A→B enjeksiyon hattı, değerlendirme, arayüz ve demo.</p></div>
+        </div>
+      </div>
+      <div class="panelcard reveal">
+        <h3>💰 MVP bütçesi</h3>
+        <div class="budget">
+          <div class="brow"><div class="top"><span>Demo kiti (Raspberry Pi + adreslenebilir LED maketi)</span><span class="amt">2.500 TL</span></div><div class="bar"><div class="bf" data-w="100"></div></div></div>
+          <div class="brow"><div class="top"><span>Kablo · muhafaza · sarf</span><span class="amt">500 TL</span></div><div class="bar"><div class="bf" data-w="20"></div></div></div>
+          <div class="brow"><div class="top"><span>Belirsizlik / yedek (~%15)</span><span class="amt">500 TL</span></div><div class="bar"><div class="bf" data-w="20"></div></div></div>
+          <div class="brow"><div class="top"><span>İşlem gücü (Colab/Kaggle · dizüstü CPU)</span><span class="amt" style="color:var(--brand)">Ücretsiz</span></div><div class="bar"><div class="bf" data-w="0"></div></div></div>
+          <div class="brow"><div class="top"><span>Yazılım (tamamen açık kaynak)</span><span class="amt" style="color:var(--brand)">Ücretsiz</span></div><div class="bar"><div class="bf" data-w="0"></div></div></div>
+        </div>
+        <div class="btotal"><span class="t">Öğrenci MVP toplamı</span><span class="tv">3.500 TL</span></div>
+        <p class="muted" style="font-size:12px;margin-top:14px">Tek nakit kalem fiziksel demo kitidir. Ekip emeği nakit bütçeye dahil değildir.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== CTA ===================== -->
+<section id="cta" class="cta">
+  <div class="wrap">
+    <span class="eyebrow" style="justify-content:center">Sonuç & karar</span>
+    <h2>Üretti, doğruladı, konumlandırdı — kanıtladı.</h2>
+    <p>İlk tam koşuda: entegre platform çalışıyor, dört hipotezin dördü ölçülüp doğrulandı, model hiç görmediği şebekede kaynağı buluyor. Sırada: LED maketi, derinleştirilmiş deneyler ve saha pilotu değerlendirmesi.</p>
+    <div class="hero-cta" style="justify-content:center">
+      <a href="#results" class="btn btn-primary">Sonuçları incele</a>
+      <a href="#sim" class="btn btn-ghost">Simülasyonu izle</a>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi reveal"><div class="kv">%91,6</div><div class="kl">Görülmemiş topolojide<br>doğruluk · hedef %80 ✓</div></div>
+      <div class="kpi reveal"><div class="kv">+45,1</div><div class="kl">Nadir sınıfta F1 puan<br>artışı · hedef +5 ✓</div></div>
+      <div class="kpi reveal"><div class="kv">0,988</div><div class="kl">Tespit F1<br>hedef 0,90 ✓</div></div>
+      <div class="kpi reveal"><div class="kv">0,32</div><div class="kl">Ortalama hop hatası<br>(düğüm) · hedef ≤ 1 ✓</div></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot">
+    <div class="footbrand">
+      <div class="brand" style="font-size:17px">
+        <svg class="logo" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="width:26px;height:26px">
+          <path d="M16 2 L28 8 V17 C28 24 22.5 28.5 16 31 C9.5 28.5 4 24 4 17 V8 Z" stroke="var(--brand)" stroke-width="1.6" fill="color-mix(in srgb,var(--brand) 10%,transparent)"/>
+          <circle cx="16" cy="15" r="3.1" fill="var(--brand)"/><circle cx="10.5" cy="21" r="1.7" fill="var(--fault)"/>
+          <path d="M16 15 L10.5 21" stroke="var(--brand)" stroke-width="1" opacity=".7"/>
+        </svg>
+        <span>SENTINEL</span>
+      </div>
+      Sentetik Destekli, Fizik-Bilgili<br>Şebeke Arıza Teşhis Platformu<br>
+      <span class="muted" style="font-size:12px">Staj Projesi · FaultVerse + TopoFault · İlk sonuçlar: 27 Temmuz 2026</span>
+    </div>
+    <div class="refs">
+      <b style="color:var(--ink-2)">Seçili kaynaklar:</b><br>
+      [1] Mordor Intelligence — Synthetic Data Market · [2] Grand View Research — Digital Twin · [3] MarketsandMarkets — Predictive Maintenance · [4] Mordor — Energy Management Systems · [5] GlobeNewswire — Edge AI · [6] T.C. Enerji Bakanlığı / OSBÜK · [7] UNDP Türkiye · [8] EU AI Act (Gibson Dunn) · [9] GraphSAGE · [10] GAT · [11] GNNExplainer · [12] PINN · [13] VAE · [14] pandapower · [15] IEEE PES Test Feeders<br>
+      <span style="opacity:.7">Erişim: 21 Temmuz 2026. Pazar verileri ön fizibilite amaçlıdır.</span>
+    </div>
+  </div>
+</footer>
+
+<script src="site_data.js"></script>
+<script>
+(function(){
+  "use strict";
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---- theme toggle ---- */
+  var tb = document.getElementById("themeBtn");
+  tb && tb.addEventListener("click", function(){
+    var cur = document.documentElement.getAttribute("data-theme");
+    var next = cur === "dark" ? "light" : (cur === "light" ? "dark" :
+      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "light" : "dark"));
+    document.documentElement.setAttribute("data-theme", next);
+  });
+
+  /* ---- reveal on scroll ---- */
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting){
+        e.target.classList.add("in");
+        // trigger bars/fills inside
+        e.target.querySelectorAll(".fill,.bf").forEach(function(f){
+          var w=f.getAttribute("data-w"); if(w) f.style.width=w+"%";
+        });
+        // counters
+        e.target.querySelectorAll("[data-count]").forEach(runCount);
+        io.unobserve(e.target);
+      }
+    });
+  },{threshold:.15,rootMargin:"0px 0px -40px 0px"});
+  document.querySelectorAll(".reveal").forEach(function(el){io.observe(el)});
+  // also catch fills not inside a reveal
+  document.querySelectorAll(".fill,.bf").forEach(function(f){
+    if(!f.closest(".reveal")){var w=f.getAttribute("data-w");if(w)setTimeout(function(){f.style.width=w+"%"},400);}
+  });
+
+  function runCount(el){
+    if(el._done) return; el._done=true;
+    var end=parseFloat(el.getAttribute("data-count"));
+    var dec=parseInt(el.getAttribute("data-dec")||"0",10);
+    var pre=el.getAttribute("data-prefix")||"", suf=el.getAttribute("data-suffix")||"";
+    function fmt(v){return pre+v.toFixed(dec).replace(".",",")+suf;}
+    if(reduce){el.textContent=fmt(end);return;}
+    var t0=null,dur=1100;
+    function step(ts){
+      if(!t0)t0=ts; var p=Math.min((ts-t0)/dur,1);
+      var v=end*(1-Math.pow(1-p,3));
+      el.textContent=fmt(p<1?v:end);
+      if(p<1)requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* ---- hero network canvas ---- */
+  var cv=document.getElementById("gridCanvas");
+  if(cv && !reduce){
+    var ctx=cv.getContext("2d"), W,H,DPR=Math.min(window.devicePixelRatio||1,2);
+    var nodes=[], edges=[], pulses=[], faultTimer=0, faultNode=-1, lockAlpha=0;
+    function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+    var C={};
+    function refreshColors(){C.brand=css("--brand");C.topo=css("--topo");C.fault=css("--fault");C.line=css("--line");}
+    function resize(){
+      var r=cv.getBoundingClientRect(); W=r.width; H=r.height;
+      cv.width=W*DPR; cv.height=H*DPR; ctx.setTransform(DPR,0,0,DPR,0,0);
+      build();
+    }
+    function build(){
+      nodes=[]; edges=[];
+      var cols=Math.max(5,Math.round(W/150)), rows=Math.max(3,Math.round(H/140));
+      var gx=W/(cols+1), gy=H/(rows+1);
+      for(var i=0;i<rows;i++)for(var j=0;j<cols;j++){
+        nodes.push({x:gx*(j+1)+(Math.random()-.5)*gx*.5, y:gy*(i+1)+(Math.random()-.5)*gy*.5, r:i,c:j, ph:Math.random()*6.28});
+      }
+      // connect to right & down neighbors
+      function idx(r,c){return r*cols+c;}
+      for(var i=0;i<rows;i++)for(var j=0;j<cols;j++){
+        if(j<cols-1)edges.push([idx(i,j),idx(i,j+1)]);
+        if(i<rows-1 && Math.random()>.35)edges.push([idx(i,j),idx(i+1,j)]);
+        if(i<rows-1 && j<cols-1 && Math.random()>.7)edges.push([idx(i,j),idx(i+1,j+1)]);
+      }
+    }
+    function spawnPulse(){
+      if(!edges.length)return;
+      var e=edges[Math.floor(Math.random()*edges.length)];
+      pulses.push({e:e,t:0,sp:.006+Math.random()*.01});
+    }
+    var last=0;
+    function frame(ts){
+      var dt=ts-last; last=ts;
+      ctx.clearRect(0,0,W,H);
+      // edges
+      ctx.lineWidth=1;
+      for(var k=0;k<edges.length;k++){
+        var a=nodes[edges[k][0]], b=nodes[edges[k][1]];
+        ctx.strokeStyle=C.line; ctx.globalAlpha=.5;
+        ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+      // pulses
+      for(var p=pulses.length-1;p>=0;p--){
+        var pu=pulses[p]; pu.t+=pu.sp;
+        if(pu.t>=1){pulses.splice(p,1);continue;}
+        var a=nodes[pu.e[0]], b=nodes[pu.e[1]];
+        var x=a.x+(b.x-a.x)*pu.t, y=a.y+(b.y-a.y)*pu.t;
+        var grd=ctx.createRadialGradient(x,y,0,x,y,7);
+        grd.addColorStop(0,C.brand);grd.addColorStop(1,"transparent");
+        ctx.fillStyle=grd;ctx.beginPath();ctx.arc(x,y,7,0,6.29);ctx.fill();
+      }
+      // fault event
+      faultTimer-=dt;
+      if(faultTimer<=0){faultNode=Math.floor(Math.random()*nodes.length);faultTimer=3200+Math.random()*2600;lockAlpha=1;}
+      lockAlpha=Math.max(0,lockAlpha-dt/2600);
+      // nodes
+      var tsec=ts/1000;
+      for(var n=0;n<nodes.length;n++){
+        var nd=nodes[n];
+        var tw=.5+.5*Math.sin(tsec*1.5+nd.ph);
+        var isF=(n===faultNode);
+        ctx.beginPath();ctx.arc(nd.x,nd.y,isF?3.4:2.1,0,6.29);
+        ctx.fillStyle=isF?C.fault:C.topo; ctx.globalAlpha=isF?.9:(.35+tw*.4);
+        ctx.fill();
+      }
+      ctx.globalAlpha=1;
+      // fault lock ring
+      if(faultNode>=0 && lockAlpha>0){
+        var f=nodes[faultNode];
+        var rr=6+(1-lockAlpha)*20;
+        ctx.strokeStyle=C.fault; ctx.globalAlpha=lockAlpha*.9; ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(f.x,f.y,rr,0,6.29);ctx.stroke();
+        // crosshair
+        ctx.globalAlpha=lockAlpha*.5;
+        ctx.beginPath();ctx.moveTo(f.x-rr-5,f.y);ctx.lineTo(f.x-rr+2,f.y);
+        ctx.moveTo(f.x+rr-2,f.y);ctx.lineTo(f.x+rr+5,f.y);ctx.stroke();
+        ctx.globalAlpha=1;
+      }
+      requestAnimationFrame(frame);
+    }
+    refreshColors();
+    var pt=setInterval(function(){if(pulses.length<14)spawnPulse();},260);
+    window.addEventListener("resize",function(){clearTimeout(cv._rz);cv._rz=setTimeout(resize,150)});
+    // recolor on theme change
+    new MutationObserver(refreshColors).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+    resize(); requestAnimationFrame(frame);
+  }
+
+  /* ---- telemetry flicker (subtle) ---- */
+  var confEl=document.getElementById("telConf");
+  if(confEl && !reduce){
+    setInterval(function(){
+      var base=79.4+(Math.random()*0.8-0.4);
+      confEl.textContent="%"+base.toFixed(1).replace(".",",")+" ± 12";
+    },1800);
+  }
+})();
+</script>
+<script>
+/* ============ GERÇEK VERİ: grafikler + canlı simülasyon oynatıcısı ============ */
+(function(){
+"use strict";
+var D = window.SENTINEL_DATA;
+var TR = function(v,dec){return v.toFixed(dec===undefined?2:dec).replace(".",",");};
+var CLS_TR = {short_circuit:"Kısa devre",line_outage:"Hat kopması",overload:"Aşırı yük",phase_imbalance:"Faz dengesizliği"};
+
+if(!D){
+  ["chartAblation","chartClassF1","chartTSTR","qualityTable","simSvg"].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el) el.innerHTML='<p style="color:var(--ink-3);font-size:13px">site_data.js yüklenemedi — <code>python scripts/export_site_data.py</code> ile üretin.</p>';
+  });
+  return;
+}
+
+/* ---------- ortak: tooltip ---------- */
+var tip=document.createElement("div"); tip.className="ctip"; document.body.appendChild(tip);
+function tipOn(html,ev){tip.innerHTML=html;tip.classList.add("on");tipMove(ev);}
+function tipMove(ev){
+  var x=ev.clientX+14,y=ev.clientY+12;
+  if(x+250>innerWidth)x=ev.clientX-254; if(y+70>innerHeight)y=ev.clientY-70;
+  tip.style.left=x+"px";tip.style.top=y+"px";
+}
+function tipOff(){tip.classList.remove("on");}
+function hookTips(root){
+  root.querySelectorAll("[data-tip]").forEach(function(el){
+    el.addEventListener("mouseenter",function(ev){tipOn(el.getAttribute("data-tip"),ev);});
+    el.addEventListener("mousemove",tipMove);
+    el.addEventListener("mouseleave",tipOff);
+  });
+}
+
+/* ---------- grafik 1: ablasyon (gruplu çubuk) ---------- */
+function groupedBars(el, groups, series, opts){
+  var W=560,H=286,L=44,R=8,T=18,B=54,pw=W-L-R,ph=H-T-B;
+  var y=function(v){return T+ph*(1-v);};
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+opts.aria+'">';
+  [0,.25,.5,.75,1].forEach(function(g){
+    s+='<line x1="'+L+'" y1="'+y(g)+'" x2="'+(W-R)+'" y2="'+y(g)+'" stroke="var(--line-soft)" stroke-width="1"/>';
+    s+='<text x="'+(L-7)+'" y="'+(y(g)+3.5)+'" text-anchor="end" font-size="10" fill="var(--ink-3)">'+Math.round(g*100)+'</text>';
+  });
+  if(opts.kpi!==undefined){
+    s+='<line x1="'+L+'" y1="'+y(opts.kpi)+'" x2="'+(W-R)+'" y2="'+y(opts.kpi)+'" stroke="var(--ink-3)" stroke-width="1.3" stroke-dasharray="5 5"/>';
+    s+='<text x="'+(W-R)+'" y="'+(y(opts.kpi)-5)+'" text-anchor="end" font-size="10" fill="var(--ink-3)">KPI %'+Math.round(opts.kpi*100)+'</text>';
+  }
+  var gw=pw/groups.length, bw=Math.min(30,(gw-24)/series.length);
+  groups.forEach(function(g,gi){
+    var cx=L+gw*gi+gw/2;
+    series.forEach(function(sr,si){
+      var v=g.vals[si], bx=cx-(series.length*bw+(series.length-1)*3)/2+si*(bw+3);
+      s+='<rect x="'+bx+'" y="'+y(v)+'" width="'+bw+'" height="'+Math.max(ph*v,2)+'" rx="4" fill="'+sr.color+'" data-tip="<b>'+g.label+'</b><br>'+sr.name+': <b>%'+TR(v*100,1)+'</b>"/>';
+      s+='<text x="'+(bx+bw/2)+'" y="'+(y(v)-5)+'" text-anchor="middle" font-size="10" fill="var(--ink-2)">'+Math.round(v*100)+'</text>';
+    });
+    var lines=g.label.split("\n");
+    lines.forEach(function(ln,li){
+      s+='<text x="'+cx+'" y="'+(H-B+18+li*13)+'" text-anchor="middle" font-size="11" fill="var(--ink-2)">'+ln+'</text>';
+    });
+    if(g.mark) s+='<text x="'+cx+'" y="'+(T-4)+'" text-anchor="middle" font-size="10" font-weight="700" fill="var(--fault)">'+g.mark+'</text>';
+  });
+  s+='</svg>';
+  el.innerHTML=s; hookTips(el);
+}
+
+var abl=D.report.ablasyon;
+var ablNames=["Baseline GNN","+ Uzay-zamansal","+ Fizik kaybı","+ Sentetik artırım"];
+var ablShort=["Baseline","+ Zamansal","+ Fizik","+ Sentetik"];
+groupedBars(document.getElementById("chartAblation"),
+  ablNames.map(function(n,i){return {label:ablShort[i],vals:[abl[n].test.loc_accuracy,abl[n].unseen.loc_accuracy]};}),
+  [{name:"Eğitim topolojisi",color:"var(--ch-blue)"},{name:"Görülmemiş topoloji",color:"var(--ch-red)"}],
+  {kpi:.8,aria:"Ablasyon merdiveni konum doğruluğu"});
+
+/* ---------- grafik 2: sınıf bazında F1 ---------- */
+var pcReal=abl["+ Fizik kaybı"].test.per_class_f1, pcAug=abl["+ Sentetik artırım"].test.per_class_f1;
+var clsShort=["Sağlıklı","Kısa devre","Hat kopm.","Aşırı yük","Faz deng."];
+groupedBars(document.getElementById("chartClassF1"),
+  [0,1,2,3,4].map(function(c){return {label:clsShort[c],vals:[pcReal[c]||0,pcAug[c]||0],mark:c===4?"nadir sınıf":null};}),
+  [{name:"Yalnız gerçek",color:"var(--ch-blue)"},{name:"Gerçek + sentetik",color:"var(--ch-green)"}],
+  {aria:"Sınıf bazında F1, gerçek ve sentetik artırımlı"});
+
+/* ---------- grafik 3: TSTR (yatay çubuk) ---------- */
+(function(){
+  var t=D.report.tstr;
+  var rows=[
+    {n:"Yalnız gerçek",v:t.yalniz_gercek.type_f1_macro},
+    {n:"Gerçek + sentetik",v:t.gercek_arti_sentetik.type_f1_macro,star:true},
+    {n:"Yalnız sentetik",v:t.yalniz_sentetik.type_f1_macro,note:"gerçeğin yerine geçmez — tamamlar"}
+  ];
+  var W=560,H=170,L=150,R=64,rh=34,T=14;
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="TSTR karşılaştırması">';
+  rows.forEach(function(r,i){
+    var yy=T+i*(rh+14), bw=(W-L-R)*r.v;
+    s+='<text x="'+(L-10)+'" y="'+(yy+rh/2+4)+'" text-anchor="end" font-size="12.5" fill="var(--ink)">'+r.n+(r.star?" ★":"")+'</text>';
+    s+='<rect x="'+L+'" y="'+yy+'" width="'+(W-L-R)+'" height="'+rh+'" rx="6" fill="var(--line-soft)"/>';
+    s+='<rect x="'+L+'" y="'+yy+'" width="'+Math.max(bw,3)+'" height="'+rh+'" rx="6" fill="var(--ch-blue)" data-tip="<b>'+r.n+'</b><br>Makro F1: <b>'+TR(r.v,3)+'</b><br>Aynı gerçek test kümesinde"/>';
+    s+='<text x="'+(L+Math.max(bw,3)+8)+'" y="'+(yy+rh/2+4)+'" font-size="12" font-weight="700" fill="var(--ink-2)">'+TR(r.v,3)+'</text>';
+    if(r.note) s+='<text x="'+L+'" y="'+(yy+rh+11)+'" font-size="10" fill="var(--ink-3)">'+r.note+'</text>';
+  });
+  s+='</svg>';
+  var el=document.getElementById("chartTSTR"); el.innerHTML=s; hookTips(el);
+})();
+
+/* ---------- grafik 4: kalite tablosu + kota ---------- */
+(function(){
+  var q=D.report.faultverse_kalite;
+  var dims=[["istatistiksel","İstatistik"],["spektral","Spektral"],["fiziksel","Fiziksel"],["cesitlilik","Çeşitlilik"],["asagi_akis","Aşağı-akış"],["genel","Genel"]];
+  var h='<table class="qtable"><thead><tr><th>Sınıf</th>';
+  dims.forEach(function(d){h+='<th>'+d[1]+'</th>';});
+  h+='</tr></thead><tbody>';
+  Object.keys(q).forEach(function(cls){
+    h+='<tr><td>'+(CLS_TR[cls]||cls)+'</td>';
+    dims.forEach(function(d){
+      var v=q[cls][d[0]], bold=d[0]==="genel";
+      h+='<td><div class="qb"><div class="qbar"><div class="qbf" style="width:'+Math.round(v*100)+'%;'+(bold?'background:var(--brand)':'')+'"></div></div><span class="qv"'+(bold?' style="color:var(--brand);font-weight:800"':'')+'>'+TR(v,2)+(bold?" ✓":"")+'</span></div></td>';
+    });
+    h+='</tr>';
+  });
+  h+='</tbody></table>';
+  document.getElementById("qualityTable").innerHTML='<div class="qscroll">'+h+'</div>';
+  var quota=D.dataCard.uretim_kotasi, qc="";
+  Object.keys(quota).forEach(function(cls){
+    qc+='<span class="chip">'+(CLS_TR[cls]||cls)+' <b>×'+quota[cls]+'</b></span>';
+  });
+  document.getElementById("quotaChips").innerHTML='<span style="font-size:12px;color:var(--ink-3);align-self:center">Kapalı döngü kotası →</span>'+qc;
+})();
+
+/* ================= CANLI SİMÜLASYON OYNATICISI ================= */
+(function(){
+  var stage=document.getElementById("simSvg");
+  if(!stage) return;
+  var topoKeys=["ieee33","cigre_mv"];
+  var st={topo:"ieee33",scen:0,t:0,playing:false,sel:null,timer:null};
+  var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function cssColor(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+  function hex2rgb(h){h=h.replace("#","");if(h.length===3)h=h.split("").map(function(c){return c+c;}).join("");
+    return [parseInt(h.substr(0,2),16),parseInt(h.substr(2,2),16),parseInt(h.substr(4,2),16)];}
+  function mix(a,b,t){return [0,1,2].map(function(i){return Math.round(a[i]+(b[i]-a[i])*t);});}
+  function rgb(c){return "rgb("+c[0]+","+c[1]+","+c[2]+")";}
+  var ramp;
+  function buildRamp(){
+    var c0=hex2rgb(cssColor("--line")||"#1c3a5e"),
+        c1=hex2rgb(cssColor("--gold")||"#ffc24d"),
+        c2=hex2rgb(cssColor("--fault")||"#ff6a47");
+    ramp=function(t){t=Math.max(0,Math.min(1,t));
+      return t<.5?rgb(mix(c0,c1,t*2)):rgb(mix(c1,c2,(t-.5)*2));};
+  }
+  buildRamp();
+  new MutationObserver(function(){buildRamp();paint();drawStrip();}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+
+  function topo(){return D.topologies[st.topo];}
+  function scen(){return D.scenarios[st.topo][st.scen];}
+  function T(){return scen().vm[0].length;}
+  function base(n){var v=scen().vm[n];return (v[0]+v[1]+v[2]+v[3])/4;}
+  function dev(n,t){return Math.abs(scen().vm[n][t]-base(n));}
+  function dmax(){
+    var m=1e-4,s=scen();
+    for(var n=0;n<s.vm.length;n++)for(var t=0;t<T();t++){var d=dev(n,t);if(d>m)m=d;}
+    return m;
+  }
+  var DMAX=0;
+
+  /* --- kontroller --- */
+  var tabs=document.getElementById("simTabs"), scenBox=document.getElementById("simScen"),
+      slider=document.getElementById("simSlider"), tLab=document.getElementById("simT"),
+      playBtn=document.getElementById("simPlay"), verdict=document.getElementById("simVerdict");
+  var classDot={1:"--fault",2:"--gold",3:"--topo",4:"--brand"};
+
+  function buildTabs(){
+    tabs.innerHTML="";
+    topoKeys.forEach(function(k){
+      var b=document.createElement("button");
+      b.textContent=D.topologies[k].label.split("·")[0].trim();
+      b.setAttribute("role","tab");
+      b.className=k===st.topo?"on":"";
+      b.addEventListener("click",function(){st.topo=k;st.scen=0;resetScen();});
+      tabs.appendChild(b);
+    });
+  }
+  function buildScen(){
+    scenBox.innerHTML="";
+    D.scenarios[st.topo].forEach(function(sc,i){
+      var b=document.createElement("button");
+      b.className=i===st.scen?"on":"";
+      b.innerHTML='<span class="d" style="background:var('+classDot[sc.class]+')"></span>'+sc.label+' <span style="opacity:.65;font-family:var(--mono);font-size:11px">ş='+TR(sc.severity,1)+'</span>';
+      b.addEventListener("click",function(){st.scen=i;resetScen();});
+      scenBox.appendChild(b);
+    });
+  }
+
+  /* --- sahne --- */
+  var nodeEls=[],ringPred=null;
+  function buildStage(){
+    var tp=topo(),W=640,H=420,mx=42,my=40;
+    var px=function(c){return mx+c[0]*(W-2*mx);}, py=function(c){return my+c[1]*(H-2*my);};
+    var r=tp.n>20?8:12;
+    var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Şebeke simülasyonu">';
+    tp.edges.forEach(function(e){
+      s+='<line x1="'+px(tp.coords[e[0]])+'" y1="'+py(tp.coords[e[0]])+'" x2="'+px(tp.coords[e[1]])+'" y2="'+py(tp.coords[e[1]])+'" stroke="var(--line)" stroke-width="2"/>';
+    });
+    var sc=scen();
+    s+='<circle cx="'+px(tp.coords[sc.trueBus])+'" cy="'+py(tp.coords[sc.trueBus])+'" r="'+(r+7)+'" fill="none" stroke="var(--brand)" stroke-width="2.5" opacity=".9"/>';
+    s+='<circle id="ringPred" cx="'+px(tp.coords[sc.predBus])+'" cy="'+py(tp.coords[sc.predBus])+'" r="'+(r+13)+'" fill="none" stroke="var(--fault)" stroke-width="2.5" stroke-dasharray="6 5" opacity="0"/>';
+    for(var n=0;n<tp.n;n++){
+      s+='<circle class="simnode" data-i="'+n+'" cx="'+px(tp.coords[n])+'" cy="'+py(tp.coords[n])+'" r="'+r+'" fill="var(--line)" stroke="var(--bg-2)" stroke-width="2" style="cursor:pointer"/>';
+      s+='<text x="'+px(tp.coords[n])+'" y="'+(py(tp.coords[n])+3.5)+'" text-anchor="middle" font-size="'+(tp.n>20?8.5:10)+'" fill="var(--bg-2)" font-weight="700" pointer-events="none">'+n+'</text>';
+    }
+    s+='</svg>';
+    stage.innerHTML=s;
+    nodeEls=Array.prototype.slice.call(stage.querySelectorAll(".simnode"));
+    ringPred=stage.querySelector("#ringPred");
+    nodeEls.forEach(function(el){
+      el.addEventListener("mouseenter",function(ev){
+        var i=+el.getAttribute("data-i"),sc=scen();
+        tipOn("<b>Düğüm #"+i+"</b><br>v = "+TR(sc.vm[i][st.t],3)+" pu<br>residüel z = "+TR(sc.res[i][st.t],1)+"<br><span style='opacity:.7'>tıkla → ölçüm grafiği</span>",ev);
+      });
+      el.addEventListener("mousemove",tipMove);
+      el.addEventListener("mouseleave",tipOff);
+      el.addEventListener("click",function(){st.sel=+el.getAttribute("data-i");drawStrip();});
+    });
+    document.getElementById("stageLab").textContent=topo().label;
+  }
+
+  function paint(){
+    var sc=scen();
+    nodeEls.forEach(function(el){
+      var i=+el.getAttribute("data-i");
+      var v=sc.vm[i][st.t];
+      if(v<0.2){el.setAttribute("fill","transparent");el.setAttribute("stroke","var(--ink-3)");el.setAttribute("stroke-dasharray","3 3");}
+      else{el.setAttribute("fill",ramp(dev(i,st.t)/DMAX));el.setAttribute("stroke","var(--bg-2)");el.removeAttribute("stroke-dasharray");}
+    });
+    var atEnd=st.t>=T()-1;
+    if(ringPred)ringPred.setAttribute("opacity",atEnd?"1":"0");
+    tLab.textContent="t = "+st.t+" / "+(T()-1);
+    slider.value=st.t;
+    var m=0;for(var n=0;n<sc.vm.length;n++)m=Math.max(m,dev(n,st.t));
+    document.getElementById("ssMaxDev").textContent=TR(m,3)+" pu";
+    if(atEnd)showVerdict();else hideVerdict();
+    drawCursor();
+  }
+
+  function showVerdict(){
+    var sc=scen();
+    var hit=sc.predBus===sc.trueBus;
+    verdict.classList.remove("wait");
+    verdict.innerHTML='<b>TopoFault kararı:</b> Düğüm <span class="vv">#'+sc.predBus+'</span> '+
+      (hit?'<span style="color:var(--brand);font-weight:800">tam isabet ✓</span>':'<span style="color:var(--gold)">hop hatası: '+sc.hopError+'</span>')+
+      '<br>Tür: <b>'+D.classes[sc.typePred]+'</b> (güven %'+TR(sc.typeConf*100,0)+') · konum güveni %'+TR(sc.conf*100,0)+
+      '<br><span style="font-size:12px;opacity:.75">Model arıza elemanını görmedi; kaynağı yayılan etkiden çıkardı.</span>';
+  }
+  function hideVerdict(){
+    verdict.classList.add("wait");
+    verdict.textContent="Oynatma bitince TopoFault kararı burada görünecek…";
+  }
+
+  /* --- ölçüm şeridi (vm + residüel, ayrı eksenler) --- */
+  var stripBox=document.getElementById("stripSvg");
+  function drawStrip(){
+    var sc=scen(),n=st.sel===null?sc.trueBus:st.sel;
+    document.getElementById("stripLab").textContent="Düğüm #"+n+" ölçümü"+(n===sc.trueBus?" · kaynak":"");
+    var W=320,H=168,L=34,R=8;
+    var vm=sc.vm[n],res=sc.res[n];
+    var vmin=Math.min.apply(0,vm),vmax=Math.max.apply(0,vm);if(vmax-vmin<.02){vmax+=.01;vmin-=.01;}
+    var rmin=Math.min.apply(0,res),rmax=Math.max.apply(0,res);if(rmax-rmin<1){rmax+=0.5;rmin-=0.5;}
+    var X=function(t){return L+(W-L-R)*t/(T()-1);};
+    var Y1=function(v){return 10+52*(1-(v-vmin)/(vmax-vmin));};
+    var Y2=function(v){return 96+52*(1-(v-rmin)/(rmax-rmin));};
+    var p1=vm.map(function(v,t){return X(t)+","+Y1(v);}).join(" ");
+    var p2=res.map(function(v,t){return X(t)+","+Y2(v);}).join(" ");
+    var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Düğüm ölçümleri">';
+    s+='<text x="2" y="16" font-size="9" fill="var(--ink-3)">v (pu)</text>';
+    s+='<text x="2" y="102" font-size="9" fill="var(--ink-3)">resid. z</text>';
+    s+='<line x1="'+L+'" y1="62" x2="'+(W-R)+'" y2="62" stroke="var(--line-soft)"/>';
+    s+='<line x1="'+L+'" y1="148" x2="'+(W-R)+'" y2="148" stroke="var(--line-soft)"/>';
+    s+='<polyline points="'+p1+'" fill="none" stroke="var(--ch-blue)" stroke-width="2"/>';
+    s+='<polyline points="'+p2+'" fill="none" stroke="var(--ch-red)" stroke-width="2"/>';
+    s+='<line id="stripCur" x1="'+X(st.t)+'" y1="6" x2="'+X(st.t)+'" y2="'+(H-14)+'" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="3 3"/>';
+    s+='<text x="'+L+'" y="'+(H-2)+'" font-size="9" fill="var(--ink-3)">t=0</text>';
+    s+='<text x="'+(W-R)+'" y="'+(H-2)+'" text-anchor="end" font-size="9" fill="var(--ink-3)">t='+(T()-1)+'</text>';
+    s+='</svg>';
+    stripBox.innerHTML=s;
+  }
+  function drawCursor(){
+    var cur=stripBox.querySelector("#stripCur");
+    if(!cur)return;
+    var W=320,L=34,R=8;
+    var x=L+(W-L-R)*st.t/(T()-1);
+    cur.setAttribute("x1",x);cur.setAttribute("x2",x);
+  }
+
+  /* --- oynatma --- */
+  function stop(){if(st.timer){clearInterval(st.timer);st.timer=null;}st.playing=false;playBtn.textContent="▶";}
+  function play(){
+    if(st.t>=T()-1)st.t=0;
+    st.playing=true;playBtn.textContent="⏸";
+    st.timer=setInterval(function(){
+      st.t++;
+      if(st.t>=T()-1){st.t=T()-1;stop();}
+      paint();
+    },reduce?420:260);
+  }
+  playBtn.addEventListener("click",function(){st.playing?stop():play();});
+  slider.addEventListener("input",function(){stop();st.t=+slider.value;paint();});
+
+  function resetScen(){
+    stop();st.t=0;st.sel=null;
+    DMAX=dmax();
+    slider.max=T()-1;
+    buildTabs();buildScen();buildStage();
+    var sc=scen();
+    document.getElementById("ssType").textContent=sc.label;
+    document.getElementById("ssSev").textContent=TR(sc.severity,2)+" (0,5–2,5)";
+    document.getElementById("ssTrue").textContent="#"+sc.trueBus+" · sensör görmez";
+    hideVerdict();paint();drawStrip();
+  }
+  resetScen();
+})();
+})();
+</script>
