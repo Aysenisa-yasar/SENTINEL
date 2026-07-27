@@ -46,7 +46,8 @@ def kirchhoff_residual(vm: np.ndarray, va_deg: np.ndarray, p_mw: np.ndarray,
     V[idx] = vm * np.exp(1j * np.deg2rad(va_deg))
     s_calc = V * np.conj(grid.ybus @ V)
     s_meas = np.zeros_like(V)
-    s_meas[idx] = -(p_mw + 1j * q_mvar) / grid.base_mva
+    # birleşik (fused) baralar aynı ppc düğümüne düşer → güçler toplanır
+    np.add.at(s_meas, idx, -(p_mw + 1j * q_mvar) / grid.base_mva)
     raw = np.abs(s_calc - s_meas)[idx]
     noise_floor = np.abs(np.diag(grid.ybus))[idx] * noise_vm + 1e-3
     return (raw / noise_floor).astype(np.float32)

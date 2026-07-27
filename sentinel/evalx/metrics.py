@@ -42,6 +42,7 @@ def evaluate(preds: dict, samples) -> dict:
         "type_f1_macro": float(f1_score(y_type, p_type, average="macro", zero_division=0)),
         "per_class_f1": per_class,
         "loc_accuracy": float((p_bus[faulty] == y_bus[faulty]).mean()) if faulty.any() else 0.0,
+        "loc_accuracy_hop1": float(np.mean(np.array(hops) <= 1)) if hops else 0.0,
         "mean_hop_error": float(np.mean(hops)) if hops else 0.0,
         "constraint_violation": constraint_violation_rate(
             preds["loc_probs"], residual, torch.tensor(y_type)),

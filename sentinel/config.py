@@ -31,14 +31,15 @@ class ModelConfig:
     dropout: float = 0.15
     temporal: bool = True        # GRU zamansal kodlayıcı (ablasyon anahtarı)
     physics_weight: float = 0.5  # fizik kaybı ağırlığı (0 → kapalı)
-    phys_tau: float = 1.0        # fizik soft-hedef sıcaklığı
-    loc_weight: float = 1.0
+    use_residual_input: bool = True  # Kirchhoff residüeli 5. girdi kanalı (fizik gömme)
+    phys_tau: float = 1.5        # fizik soft-hedef sıcaklığı
+    loc_weight: float = 2.0
     sev_weight: float = 0.2
 
 
 @dataclass
 class TrainConfig:
-    epochs: int = 40
+    epochs: int = 60
     batch_size: int = 16
     lr: float = 2e-3
     weight_decay: float = 1e-5

@@ -9,6 +9,14 @@ from .model import TopoFault
 from .physics import physics_loss
 
 
+def model_input(model: TopoFault, batch: dict) -> torch.Tensor:
+    """Fizik gömme açıksa residüel kanalını ölçümlere ekler."""
+    x = batch["x"]
+    if model.cfg.use_residual_input:
+        x = torch.cat([x, batch["residual"].unsqueeze(-1)], dim=-1)
+    return x
+
+
 def total_loss(out: dict, batch: dict, mcfg: ModelConfig) -> torch.Tensor:
     loss = F.cross_entropy(out["type_logits"], batch["y_type"])
     faulty = batch["y_type"] > 0
@@ -44,7 +52,7 @@ def train_model(train_set, val_set, mcfg: ModelConfig, tcfg: TrainConfig,
         model.train()
         tr_loss, nb = 0.0, 0
         for batch in iterate_batches(train_set, tcfg.batch_size, rng):
-            out = model(batch["x"], batch["edge_index"], batch["edge_attr"])
+            out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
             loss = total_loss(out, batch, mcfg)
             opt.zero_grad()
             loss.backward()
@@ -57,7 +65,7 @@ def train_model(train_set, val_set, mcfg: ModelConfig, tcfg: TrainConfig,
         with torch.no_grad():
             v_loss, vb = 0.0, 0
             for batch in iterate_batches(val_set, tcfg.batch_size):
-                out = model(batch["x"], batch["edge_index"], batch["edge_attr"])
+                out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
                 v_loss += float(total_loss(out, batch, mcfg)); vb += 1
             v_loss /= max(vb, 1)
         if v_loss < best_val:
@@ -77,7 +85,7 @@ def predict(model: TopoFault, samples, batch_size: int = 16) -> dict:
     model.eval()
     outs = {k: [] for k in ["type_probs", "loc_probs", "severity", "res_pred"]}
     for batch in iterate_batches(samples, batch_size):
-        o = model(batch["x"], batch["edge_index"], batch["edge_attr"])
+        o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
         outs["type_probs"].append(F.softmax(o["type_logits"], dim=1))
         outs["loc_probs"].append(F.softmax(o["loc_logits"], dim=1))
         outs["severity"].append(o["severity"])
@@ -94,7 +102,7 @@ def predict_with_uncertainty(model: TopoFault, samples, n_samples: int = 20,
     for _ in range(n_samples):
         tp, lp = [], []
         for batch in iterate_batches(samples, batch_size):
-            o = model(batch["x"], batch["edge_index"], batch["edge_attr"])
+            o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
             tp.append(F.softmax(o["type_logits"], dim=1))
             lp.append(F.softmax(o["loc_logits"], dim=1))
         type_runs.append(torch.cat(tp))

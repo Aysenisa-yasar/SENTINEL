@@ -47,11 +47,29 @@ def _build_graph(net) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _nominal_ybus(net) -> tuple[np.ndarray, np.ndarray, float]:
-    """Sağlıklı durumda güç akışı çözüp nominal Ybus'ı çıkarır."""
+    """Sağlıklı durumda güç akışı çözüp nominal Ybus'ı çıkarır.
+
+    Açık ayırıcılar (normalde-açık ring hatları) pandapower'da ölçülemeyen
+    yardımcı (aux) baralara bağlanır. Bu açık uçlu dallar nominal Ybus'ta
+    bırakılırsa, ölçüm vektöründe aux bara gerilimi bilinmediği için ayırıcı
+    uçlarında dev sahte residüel oluşur. Çözüm: ölçülen baralardan aux baralara
+    giden dallar Ybus'tan çıkarılır (Y_ii += Y_ij, Y_ij = 0) — sensör modeli
+    açık uçlu stub'ları görmez.
+    """
     pp.runpp(net, numba=False)
-    ybus = np.asarray(net._ppc["internal"]["Ybus"].todense())
+    ybus = np.asarray(net._ppc["internal"]["Ybus"].todense()).copy()
     lookup = net._pd2ppc_lookups["bus"]
     ppc_index = np.array([lookup[b] for b in net.bus.index], dtype=np.int64)
+
+    n_ppc = ybus.shape[0]
+    aux = np.setdiff1d(np.arange(n_ppc), ppc_index)
+    if len(aux):
+        for i in np.unique(ppc_index):
+            coupled = aux[np.abs(ybus[i, aux]) > 1e-9]
+            if len(coupled):
+                ybus[i, i] += ybus[i, coupled].sum()
+                ybus[i, coupled] = 0.0
+                ybus[coupled, i] = 0.0
     return ybus, ppc_index, float(net._ppc["baseMVA"])
 
 

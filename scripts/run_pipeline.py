@@ -104,11 +104,13 @@ def main():
     log("Ablasyon 1/4 — baseline GNN (zamansal yok, fizik yok)…")
     _, ablation["Baseline GNN"] = train_and_eval(
         train_set, val_set, eval_sets,
-        replace(mcfg, temporal=False, physics_weight=0.0), tcfg)
+        replace(mcfg, temporal=False, physics_weight=0.0,
+                use_residual_input=False), tcfg)
     log("Ablasyon 2/4 — + uzay-zamansal (GRU)…")
     _, ablation["+ Uzay-zamansal"] = train_and_eval(
         train_set, val_set, eval_sets,
-        replace(mcfg, temporal=True, physics_weight=0.0), tcfg)
+        replace(mcfg, temporal=True, physics_weight=0.0,
+                use_residual_input=False), tcfg)
     log("Ablasyon 3/4 — + fizik-bilgili kayıp (PINN)…")
     model_phys, ablation["+ Fizik kaybı"] = train_and_eval(
         train_set, val_set, eval_sets, mcfg, tcfg)
@@ -232,6 +234,8 @@ def main():
             "H2_hedef": ">= 4 puan",
             "H2_basarili": bool(h2_gain >= 4),
             "KPI_gorulmemis_topoloji_dogruluk": round(unseen_acc, 3),
+            "KPI_gorulmemis_topoloji_hop1": round(
+                ablation["+ Sentetik artırım"]["unseen"]["loc_accuracy_hop1"], 3),
             "KPI_hedef": ">= 0.80",
             "KPI_basarili": bool(unseen_acc >= 0.80),
             "H3_yarim_etiket_f1_farki_puan": round(h3_delta, 1),
@@ -263,8 +267,10 @@ def main():
     log("ÖZET")
     for name, res in ablation.items():
         log(f"  {name:22s} test F1 {res['test']['type_f1_macro']:.3f} | "
-            f"konum {res['test']['loc_accuracy']:.3f} | "
-            f"unseen konum {res['unseen']['loc_accuracy']:.3f} | "
+            f"konum {res['test']['loc_accuracy']:.3f} "
+            f"(hop1 {res['test']['loc_accuracy_hop1']:.3f}) | "
+            f"unseen konum {res['unseen']['loc_accuracy']:.3f} "
+            f"(hop1 {res['unseen']['loc_accuracy_hop1']:.3f}) | "
             f"hop {res['unseen']['mean_hop_error']:.2f}")
     for k, v in report["hipotezler"].items():
         log(f"  {k}: {v}")
