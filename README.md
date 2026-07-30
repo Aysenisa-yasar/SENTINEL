@@ -73,6 +73,7 @@ sentinel/
   integrate/   A→B enjeksiyon hattı, kapalı döngü üretim kotası
   evalx/       metrikler, ablasyon/TSTR deneyleri, figürler
 scripts/       run_pipeline.py (uçtan uca), build_demo.py (demo paneli)
+web/           React tanıtım sitesi (Vite + TS + Tailwind) — bkz. web/README.md
 ```
 
 ## Ekip
