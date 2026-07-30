@@ -37,16 +37,28 @@ def inject(base: Data, signal: torch.Tensor, fault_bus: int, y_type: int,
 
     res = base.residual.clone()
     mag = delta.abs().mean(dim=1)                       # [T]
+    # residüel YALNIZ arıza düğümünde tepelenir: gizli-yük arızasında komşu
+    # baraların ölçümleri gerçek güç akışını sağlar, residüelleri gürültü
+    # seviyesinde kalır — komşulara sentetik hale eklemek gerçek veride var
+    # olmayan bir konum ipucu üretirdi (fizik kaybı yayılımı zaten yapar)
     res[fault_bus] = res[fault_bus] + 2.5 * mag
-    for nb in one_hop[fault_bus]:
-        res[nb] = res[nb] + 0.3 * mag
+
+    # temel örneğin sensör maskesi korunur: maskeli düğüme yazılan sinyal
+    # gözlemde kaybolur (arıza yalnızca ölçülen komşulardan izlenir) ve
+    # residüel yalnızca geçerli düğümlerde kalır — gerçek veriyle aynı sözleşme
+    x[base.sensor_mask < 0.5] = 0.0
+    res = res * base.res_valid[:, None]
 
     d = Data(x=x, edge_index=base.edge_index, edge_attr=base.edge_attr,
              residual=res,
+             sensor_mask=base.sensor_mask.clone(),
+             res_valid=base.res_valid.clone(),
              y_type=torch.tensor([y_type], dtype=torch.long),
              y_bus=torch.tensor([fault_bus], dtype=torch.long),
              severity=torch.tensor([severity], dtype=torch.float32))
     d.topology = base.topology
     d.provenance = {"source": "synthetic", "quality": quality,
-                    "target_class": y_type, "severity": severity}
+                    "target_class": y_type, "severity": severity,
+                    "coverage": float(base.provenance.get("coverage", 1.0))}
+    d.phys_edge_index = base.phys_edge_index
     return d

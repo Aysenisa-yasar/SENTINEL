@@ -82,6 +82,26 @@ def fig_quality(per_class_quality: dict, path):
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
 
 
+def fig_coverage(by_cov_test: dict, by_cov_unseen: dict, path):
+    """Sensör kapsama oranına göre konum doğruluğu (kısmi gözlenebilirlik)."""
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    for by_cov, label, color in [(by_cov_test, "IEEE 33 (test)", "#2b7fe0"),
+                                 (by_cov_unseen, "CIGRE MV (görülmemiş)", "#e14a2b")]:
+        covs = sorted((c for c, e in by_cov.items() if "loc_accuracy" in e), key=float)
+        xs = [float(c) * 100 for c in covs]
+        ax.plot(xs, [by_cov[c]["loc_accuracy"] for c in covs], "o-",
+                color=color, label=f"{label} — tam isabet")
+        ax.plot(xs, [by_cov[c]["loc_accuracy_hop1"] for c in covs], "o--",
+                color=color, alpha=0.55, label=f"{label} — ≤1 hop")
+    ax.set_xlabel("Sensör kapsama oranı (%)")
+    ax.set_ylabel("Arıza yeri doğruluğu")
+    ax.set_ylim(0, 1.05)
+    ax.set_title("Kısmi gözlenebilirlik altında konumlandırma")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
+
+
 def fig_demo_network(edge_index, loc_probs: np.ndarray, true_bus: int,
                      pred_bus: int, title: str, path):
     g = nx.Graph()

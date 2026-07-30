@@ -25,9 +25,9 @@ from sentinel.config import (DATA_DIR, OUT_DIR, ModelConfig, SimConfig,
                              TrainConfig, VAEConfig)
 from sentinel.data.dataset import build_dataset
 from sentinel.evalx.experiments import train_and_eval
-from sentinel.evalx.figures import (fig_ablation, fig_demo_network,
-                                    fig_inductive, fig_per_class_f1,
-                                    fig_quality)
+from sentinel.evalx.figures import (fig_ablation, fig_coverage,
+                                    fig_demo_network, fig_inductive,
+                                    fig_per_class_f1, fig_quality)
 from sentinel.evalx.metrics import evaluate
 from sentinel.faultverse.quality import quality_report
 from sentinel.faultverse.vae import generate, train_vae
@@ -39,7 +39,13 @@ from sentinel.topofault.train import predict, predict_with_uncertainty
 
 
 def log(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    try:
+        print(line, flush=True)
+    except UnicodeEncodeError:
+        # Windows cp1254 konsolu bazı karakterleri (→, ✓ …) kodlayamaz
+        enc = sys.stdout.encoding or "ascii"
+        print(line.encode(enc, "replace").decode(enc), flush=True)
 
 
 def main():
@@ -65,12 +71,18 @@ def main():
     grid33 = load_grid("ieee33")
     grid_mv = load_grid("cigre_mv")
 
+    CACHE_SCHEMA = 2  # 2: sensor_mask + provenance.coverage taşıyan senaryolar
     cache = DATA_DIR / ("processed_quick.pt" if args.quick else "processed.pt")
+    scen = None
     if args.reuse_data and cache.exists():
-        log(f"Önbellekten yükleniyor: {cache}")
         blob = torch.load(cache, weights_only=False)
-        scen = blob["scen"]
-    else:
+        if blob.get("schema") == CACHE_SCHEMA:
+            log(f"Önbellekten yükleniyor: {cache}")
+            scen = blob["scen"]
+        else:
+            log(f"UYARI: {cache.name} eski şemadan (sensör maskesi yok) — "
+                f"önbellek YOK SAYILIYOR, yeniden simüle edilecek")
+    if scen is None:
         log(f"Senaryolar simüle ediliyor "
             f"(train {scfg.n_train} / val {scfg.n_val} / test {scfg.n_test} "
             f"/ unseen {scfg.n_unseen})…")
@@ -85,7 +97,7 @@ def main():
             "unseen": generate_split(grid_mv, scfg.n_unseen, scfg.eval_class_weights,
                                      scfg, seed=scfg.seed + 3),
         }
-        torch.save({"scen": scen}, cache)
+        torch.save({"schema": CACHE_SCHEMA, "scen": scen}, cache)
         log(f"Simülasyon bitti ({time.time() - t0:.0f} sn). Önbellek: {cache}")
 
     for k, v in scen.items():
@@ -124,10 +136,19 @@ def main():
         f"{ {FAULT_CLASSES[c]: n for c, n in quota.items()} }")
 
     log("FaultVerse VAE eğitiliyor (gerçek arızalı düğüm pencereleri)…")
-    faulty = [s for s in train_set if int(s.y_type) > 0]
-    signals = torch.stack([s.x[int(s.y_bus)] for s in faulty])
-    y_types = torch.tensor([int(s.y_type) for s in faulty])
-    sevs = torch.tensor([float(s.severity) for s in faulty])
+    # FaultVerse veri motorudur: simülatör düzeyinde çalışır ve arıza imzasını
+    # HAM (maskesiz) pencereden öğrenir — sensör maskesi sahadaki TopoFault'un
+    # kısıtıdır, veri motorunun değil. (Maskeli pencereyle eğitim nadir sınıfı
+    # açlığa düşürürdü: y_bus maskeli örneğin penceresi bilgisiz kalır.)
+    faulty_sc = [s for s in scen["train"] if s.y_type > 0]
+    counts = np.bincount([s.y_type for s in faulty_sc], minlength=5)
+    log(f"  sınıf başına gerçek arıza penceresi: {counts[1:].tolist()}")
+    sig_np = np.stack([
+        np.clip((s.X[s.y_bus] - stats33.mean[s.y_bus]) / stats33.std[s.y_bus], -8, 8)
+        for s in faulty_sc])
+    signals = torch.tensor(sig_np, dtype=torch.float32)
+    y_types = torch.tensor([s.y_type for s in faulty_sc])
+    sevs = torch.tensor([s.severity for s in faulty_sc], dtype=torch.float32)
     vae = train_vae(signals, y_types, sevs, vcfg)
 
     log("Sentetik sinyaller üretiliyor ve 5 boyutlu kaliteyle doğrulanıyor…")
@@ -242,8 +263,19 @@ def main():
             "H3_basarili": bool(h3_delta >= -1.0),
             "H4_kisit_ihlali_dususu": round(h4_drop, 3),
             "H4_basarili": bool(h4_drop > 0),
+            # H4 örneklemi: yalnız etiket düğümü fizik-denetlenebilir arızalılar
+            "H4_orneklem_n": ablation["+ Sentetik artırım"]["test"]["constraint_violation_n"],
         },
         "faultverse_kalite": {FAULT_CLASSES[c]: q for c, q in per_class_quality.items()},
+        "kismi_gozlenebilirlik": {
+            # verideki GERÇEK kapsama seviyeleri (config değil) — eski önbellek
+            # sessizce tam kapsamaya düşerse rapor bunu gizleyemez
+            "kapsama_seviyeleri": sorted(
+                float(c) for c in
+                ablation["+ Sentetik artırım"]["test"]["by_coverage"]),
+            "test_by_coverage": ablation["+ Sentetik artırım"]["test"]["by_coverage"],
+            "unseen_by_coverage": ablation["+ Sentetik artırım"]["unseen"]["by_coverage"],
+        },
         "demo": {"topoloji": "cigre_mv", "gercek_dugum": int(s_demo.y_bus),
                  "tahmin_dugum": pred_bus, "guven": round(conf, 3),
                  "belirsizlik_std": round(std, 3)},
@@ -256,6 +288,9 @@ def main():
     fig_ablation(ablation, fig_dir / "fig_ablation.png")
     fig_inductive(ablation, fig_dir / "fig_inductive.png")
     fig_quality(per_class_quality, fig_dir / "fig_quality.png")
+    fig_coverage(ablation["+ Sentetik artırım"]["test"]["by_coverage"],
+                 ablation["+ Sentetik artırım"]["unseen"]["by_coverage"],
+                 fig_dir / "fig_coverage.png")
 
     # modeller
     mdir = OUT_DIR / "models"

@@ -21,6 +21,9 @@ class SimConfig:
     noise_vm: float = 0.0005     # pu (PMU sınıfı ölçüm gürültüsü)
     noise_va: float = 0.02       # derece
     noise_pq: float = 0.01       # bağıl
+    # kısmi gözlenebilirlik: senaryo başına sensör kapsama oranı bu seviyelerden
+    # örneklenir; trafo merkezi (ext_grid) barası her zaman ölçülüdür
+    sensor_coverage_levels: tuple = (0.3, 0.5, 0.7, 1.0)
     seed: int = 42
 
 

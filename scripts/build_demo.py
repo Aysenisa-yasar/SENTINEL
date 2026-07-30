@@ -64,7 +64,7 @@ def main():
     fig_html = "".join(
         f'<figure><img src="data:image/png;base64,{figs[k]}" alt="{k}"></figure>'
         for k in ["fig_ablation", "fig_per_class_f1", "fig_inductive",
-                  "fig_quality", "fig_demo_network"] if k in figs)
+                  "fig_coverage", "fig_quality", "fig_demo_network"] if k in figs)
 
     html = f"""<!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

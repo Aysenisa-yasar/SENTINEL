@@ -21,13 +21,29 @@ CHANNELS = ["vm_pu", "va_degree", "p_mw", "q_mvar"]
 
 @dataclass
 class Scenario:
-    X: np.ndarray          # [N, T, 4] gürültülü ölçümler
+    X: np.ndarray          # [N, T, 4] gürültülü TAM ölçümler (maske veri katmanında uygulanır)
     residual: np.ndarray   # [N, T]  Kirchhoff/güç akışı residüeli (pu)
     y_type: int            # 0=sağlıklı .. 4=faz dengesizliği
     y_bus: int             # arıza düğümü (yerel indeks), sağlıklıysa -1
     severity: float
     topology: str
+    sensor_mask: np.ndarray | None = None  # [N] 1=sensör var; None → tam kapsama
     provenance: dict = field(default_factory=lambda: {"source": "real_sim"})
+
+
+def sample_sensor_mask(net, coverage: float, rng) -> np.ndarray:
+    """Kapsama oranına göre rastgele sensör yerleşimi; ext_grid barası daima ölçülü."""
+    n = len(net.bus)
+    bus_pos = {b: i for i, b in enumerate(net.bus.index)}
+    forced = sorted({bus_pos[b] for b in net.ext_grid.bus.values})
+    n_obs = min(n, max(len(forced), int(round(coverage * n))))
+    mask = np.zeros(n, dtype=np.float32)
+    mask[forced] = 1.0
+    rest = np.array([i for i in range(n) if i not in set(forced)])
+    if n_obs > len(forced):
+        extra = rng.choice(rest, size=n_obs - len(forced), replace=False)
+        mask[extra] = 1.0
+    return mask
 
 
 def kirchhoff_residual(vm: np.ndarray, va_deg: np.ndarray, p_mw: np.ndarray,
@@ -77,6 +93,10 @@ def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
 
     t_f = int(rng.integers(*cfg.fault_onset_range)) if fault_type != 0 else T + 1
     severity = float(rng.uniform(0.5, 2.5)) if fault_type != 0 else 0.0
+
+    # kısmi gözlenebilirlik: maske simülasyonu ETKİLEMEZ, yalnızca gözlem katmanıdır
+    coverage = float(rng.choice(cfg.sensor_coverage_levels))
+    sensor_mask = sample_sensor_mask(net, coverage, rng)
 
     # arıza elemanı / hattı hazırlığı
     fault_load_idx = None
@@ -154,7 +174,8 @@ def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
         R[:, t] = kirchhoff_residual(vm_n, va_n, p_n, q_n, grid, cfg.noise_vm)
 
     return Scenario(X=X, residual=R, y_type=fault_type, y_bus=y_bus,
-                    severity=severity, topology=grid.name)
+                    severity=severity, topology=grid.name, sensor_mask=sensor_mask,
+                    provenance={"source": "real_sim", "coverage": coverage})
 
 
 def generate_split(grid: Grid, n_scenarios: int, class_weights, cfg: SimConfig,

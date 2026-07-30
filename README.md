@@ -28,6 +28,11 @@ Staj projesi · 27 Temmuz – 4 Eylül 2026.
   **faz dengesizliği (nadir sınıf)**
 - Sensörler arıza elemanını görmez; model arızayı yalnızca yayılan etkisinden
   (gerilim çökmesi, akış değişimi) ve SNR-normalize Kirchhoff residüelinden bulur.
+- **Kısmi gözlenebilirlik:** senaryo başına sensör kapsaması %30/%50/%70/%100
+  seviyelerinden örneklenir (trafo merkezi daima ölçülü). Maskeli düğümün ölçümü
+  sağlıklı ortalamayla doldurulur, maske ayrı girdi kanalıdır; Kirchhoff
+  residüeli yalnızca tüm girdileri ölçülü düğümlerde hesaplanır (sızıntısız).
+  Başarı, kapsama seviyesine göre katmanlı raporlanır (`fig_coverage.png`).
 - Ablasyon merdiveni: baseline GNN → + uzay-zamansal → + fizik kaybı →
   + sentetik artırım. Ayrıca TSTR (yalnız gerçek / yalnız sentetik /
   gerçek+sentetik) ve %50-etiket deneyi.

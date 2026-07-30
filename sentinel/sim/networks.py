@@ -20,6 +20,7 @@ class Grid:
     ybus: np.ndarray            # [N, N] nominal karmaşık admitans (ppc sırasında)
     ppc_index: np.ndarray       # pandapower bus -> ppc satır indeksi
     base_mva: float
+    phys_edge_index: np.ndarray = None  # [2, Ep] YALNIZ elektriksel (Ybus) kenarlar
 
     @property
     def n_nodes(self) -> int:
@@ -29,6 +30,28 @@ class Grid:
         """Arıza uygulanabilecek baralar: ext_grid barası hariç hepsi."""
         slack = set(self.net.ext_grid.bus.values)
         return np.array([b for b in self.net.bus.index if b not in slack])
+
+    def residual_validity(self, sensor_mask: np.ndarray) -> np.ndarray:
+        """r_i'nin ölçümlerden hesaplanabildiği düğümler (kısmi gözlenebilirlik).
+
+        r_i şunların tamamı ölçülüyorsa tanımlıdır: i'nin gerilimi, i'nin tüm
+        elektriksel komşularının gerilimi ve i'ye düşen güç enjeksiyonunun
+        tamamı. Gerilim için fused baralardan biri yeterlidir (aynı gerilimi
+        paylaşırlar); güç için fused baraların hepsi gerekir (enjeksiyonlar
+        toplanır). Geçersiz düğümde residüel modele verilmez — böylece maskeli
+        ölçümden bilgi sızmaz.
+        """
+        obs = sensor_mask.astype(bool)
+        idx = self.ppc_index
+        n_ppc = self.ybus.shape[0]
+        v_known = np.zeros(n_ppc, dtype=bool)
+        np.logical_or.at(v_known, idx, obs)
+        s_known = np.ones(n_ppc, dtype=bool)
+        np.logical_and.at(s_known, idx, obs)
+        adj = np.abs(self.ybus) > 1e-9
+        np.fill_diagonal(adj, False)
+        nb_ok = ~(adj & ~v_known[None, :]).any(axis=1)
+        return (v_known & s_known & nb_ok)[idx].astype(np.float32)
 
 
 def _build_graph(net) -> tuple[np.ndarray, np.ndarray]:
@@ -73,6 +96,28 @@ def _nominal_ybus(net) -> tuple[np.ndarray, np.ndarray, float]:
     return ybus, ppc_index, float(net._ppc["baseMVA"])
 
 
+def _physics_edges(ybus: np.ndarray, ppc_index: np.ndarray) -> np.ndarray:
+    """Nominal Ybus'tan YALNIZ elektriksel kenarları çıkarır (yerel bara indeksli).
+
+    _build_graph tüm hat tablosunu kullanır — normalde-AÇIK ayırıcı hatları da
+    içerir; bunların Ybus bağlaşımı sıfırdır ve residüel bu kenarlardan fiziksel
+    olarak yayılamaz. Fizik amaçlı yumuşatma (kayıp soft-hedefi, H4 metriği)
+    bu elektriksel kenar kümesini kullanmalıdır. Fused baralar (aynı ppc düğümü)
+    elektriksel olarak özdeştir, birbirine bağlanır.
+    """
+    adj = np.abs(ybus) > 1e-9
+    np.fill_diagonal(adj, False)
+    n = len(ppc_index)
+    src, dst = [], []
+    for i in range(n):
+        for j in range(n):
+            if i != j and (adj[ppc_index[i], ppc_index[j]]
+                           or ppc_index[i] == ppc_index[j]):
+                src.append(i)
+                dst.append(j)
+    return np.array([src, dst], dtype=np.int64)
+
+
 def load_grid(name: str) -> Grid:
     if name == "ieee33":
         net = pn.case33bw()
@@ -83,4 +128,5 @@ def load_grid(name: str) -> Grid:
     edge_index, edge_attr = _build_graph(net)
     ybus, ppc_index, base_mva = _nominal_ybus(net)
     return Grid(name=name, net=net, edge_index=edge_index, edge_attr=edge_attr,
-                ybus=ybus, ppc_index=ppc_index, base_mva=base_mva)
+                ybus=ybus, ppc_index=ppc_index, base_mva=base_mva,
+                phys_edge_index=_physics_edges(ybus, ppc_index))

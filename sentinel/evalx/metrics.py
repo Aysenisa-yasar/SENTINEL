@@ -35,16 +35,42 @@ def evaluate(preds: dict, samples) -> dict:
             hops.append(nx.shortest_path_length(g, int(pb), int(tb)))
         except nx.NetworkXNoPath:
             hops.append(g.number_of_nodes())
+    hops = np.array(hops)
+
+    # kısmi gözlenebilirlik: sensör kapsama seviyesine göre katmanlı başarı
+    coverage = np.array([float(getattr(s, "provenance", {}).get("coverage", 1.0))
+                         for s in samples])
+    cov_faulty = coverage[faulty]
+    by_coverage = {}
+    for c in sorted(set(coverage.tolist())):
+        m = coverage == c
+        mf = cov_faulty == c
+        entry = {
+            "n": int(m.sum()),
+            "type_f1_macro": float(f1_score(y_type[m], p_type[m],
+                                            average="macro", zero_division=0)),
+        }
+        if mf.any():
+            entry["loc_accuracy"] = float(
+                (p_bus[faulty][mf] == y_bus[faulty][mf]).mean())
+            entry["loc_accuracy_hop1"] = float(np.mean(hops[mf] <= 1))
+        by_coverage[f"{c:.2f}"] = entry
 
     residual = torch.stack([s.residual for s in samples])
+    cv_rate, cv_n = constraint_violation_rate(
+        preds["loc_probs"], residual, torch.tensor(y_type),
+        edge_index=samples[0].phys_edge_index,   # yalnız elektriksel kenarlar
+        res_valid=torch.stack([s.res_valid for s in samples]),
+        y_bus=torch.tensor(y_bus))
     return {
         "detection_f1": float(f1_score(det_true, det_pred, zero_division=0)),
         "type_f1_macro": float(f1_score(y_type, p_type, average="macro", zero_division=0)),
         "per_class_f1": per_class,
         "loc_accuracy": float((p_bus[faulty] == y_bus[faulty]).mean()) if faulty.any() else 0.0,
-        "loc_accuracy_hop1": float(np.mean(np.array(hops) <= 1)) if hops else 0.0,
-        "mean_hop_error": float(np.mean(hops)) if hops else 0.0,
-        "constraint_violation": constraint_violation_rate(
-            preds["loc_probs"], residual, torch.tensor(y_type)),
+        "loc_accuracy_hop1": float(np.mean(hops <= 1)) if len(hops) else 0.0,
+        "mean_hop_error": float(np.mean(hops)) if len(hops) else 0.0,
+        "by_coverage": by_coverage,
+        "constraint_violation": cv_rate,
+        "constraint_violation_n": cv_n,   # H4 örneklemi (destekli arızalılar)
         "n_samples": int(len(samples)),
     }

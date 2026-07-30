@@ -10,10 +10,14 @@ from .physics import physics_loss
 
 
 def model_input(model: TopoFault, batch: dict) -> torch.Tensor:
-    """Fizik gömme açıksa residüel kanalını ölçümlere ekler."""
+    """Kanal düzeni: [vm, va, p, q, sensör_maskesi (+ residüel, residüel_geçerlilik)]."""
     x = batch["x"]
+    B, N, T, _ = x.shape
+    mask_ch = batch["sensor_mask"][:, :, None, None].expand(B, N, T, 1)
+    x = torch.cat([x, mask_ch], dim=-1)
     if model.cfg.use_residual_input:
-        x = torch.cat([x, batch["residual"].unsqueeze(-1)], dim=-1)
+        valid_ch = batch["res_valid"][:, :, None, None].expand(B, N, T, 1)
+        x = torch.cat([x, batch["residual"].unsqueeze(-1), valid_ch], dim=-1)
     return x
 
 

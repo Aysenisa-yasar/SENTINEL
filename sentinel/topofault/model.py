@@ -24,8 +24,9 @@ class TopoFault(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.cfg = cfg
-        # fizik gömme: Kirchhoff residüeli 5. ölçüm kanalı olarak eklenir
-        in_ch = 4 + int(cfg.use_residual_input)
+        # kanallar: 4 ölçüm + sensör maskesi (+ residüel ve residüel-geçerlilik,
+        # fizik gömme açıksa) — kısmi gözlenebilirlikte model neyin ölçülmediğini bilir
+        in_ch = 5 + 2 * int(cfg.use_residual_input)
         h = cfg.hidden
         if cfg.temporal:
             self.encoder = nn.GRU(in_ch, h, batch_first=True)

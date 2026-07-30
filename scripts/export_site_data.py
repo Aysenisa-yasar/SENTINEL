@@ -51,11 +51,26 @@ def main():
     card = json.loads((OUT_DIR / "faultverse_data_card.json").read_text(encoding="utf-8"))
     blob = torch.load(DATA_DIR / "processed.pt", weights_only=False)
     scen = blob["scen"]
+    # şema koruması: maskesiz (özellik öncesi) önbellek + 7 kanallı model
+    # karışımı sessizce tam-kapsama "gerçek tahmin" üretirdi — reddet
+    if blob.get("schema", 1) < 2 or any(
+            getattr(s, "sensor_mask", None) is None
+            for split in scen.values() for s in split):
+        raise SystemExit(
+            "data/processed.pt eski veri sözleşmesinden (sensör maskesi yok). "
+            "Önce 'python scripts/run_pipeline.py' ile veri+modeli birlikte "
+            "yeniden üretin.")
 
     grids = {"ieee33": load_grid("ieee33"), "cigre_mv": load_grid("cigre_mv")}
     model = TopoFault(ModelConfig())
-    model.load_state_dict(torch.load(OUT_DIR / "models" / "topofault_full.pt",
-                                     weights_only=True))
+    try:
+        model.load_state_dict(torch.load(OUT_DIR / "models" / "topofault_full.pt",
+                                         weights_only=True))
+    except RuntimeError as e:
+        raise SystemExit(
+            "topofault_full.pt bu mimariyle uyumsuz (muhtemelen sensör maskesi "
+            "özelliğinden önce eğitilmiş; girdi kanal sayısı değişti). Önce "
+            f"'python scripts/run_pipeline.py' ile modeli yeniden üretin.\n{e}")
     model.eval()
 
     train_set, stats33 = build_dataset(scen["train"], grids["ieee33"])
@@ -100,6 +115,9 @@ def main():
                 "trueBus": int(s.y_bus),
                 "vm": np.round(s.X[:, :, 0], 4).tolist(),
                 "res": np.round(samples[i].residual.numpy(), 3).tolist(),
+                "mask": [int(v) for v in s.sensor_mask],
+                "resValid": [int(v) for v in samples[i].res_valid],
+                "coverage": float(s.provenance.get("coverage", 1.0)),
                 "locProbs": np.round(lp.numpy(), 4).tolist(),
                 "predBus": pb,
                 "conf": round(float(lp.max()), 3),
