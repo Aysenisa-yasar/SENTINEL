@@ -6,11 +6,11 @@ import torch.nn.functional as F
 from ..config import ModelConfig, TrainConfig
 from ..data.dataset import collate
 from .model import TopoFault
-from .physics import physics_loss
+from .physics import physics_loss, smooth_on_graph
 
 
 def model_input(model: TopoFault, batch: dict) -> torch.Tensor:
-    """Kanal düzeni: [vm, va, p, q, sensör_maskesi (+ residüel, residüel_geçerlilik)]."""
+    """Kanal düzeni: [6 ölçüm, sensör_maskesi (+ residüel, residüel_geçerlilik)]."""
     x = batch["x"]
     B, N, T, _ = x.shape
     mask_ch = batch["sensor_mask"][:, :, None, None].expand(B, N, T, 1)
@@ -19,6 +19,20 @@ def model_input(model: TopoFault, batch: dict) -> torch.Tensor:
         valid_ch = batch["res_valid"][:, :, None, None].expand(B, N, T, 1)
         x = torch.cat([x, batch["residual"].unsqueeze(-1), valid_ch], dim=-1)
     return x
+
+
+def res_prior(model: TopoFault, batch: dict) -> torch.Tensor | None:
+    """Konum kafası için fizik ön-bilgisi: yumuşatılmış residüel tepesi.
+
+    Yalnız elektriksel kenarlarda yayılır (açık ayırıcılardan sızmaz) ve
+    geçersiz düğümlerde residüel zaten sıfırlanmıştır. Fizik gömme kapalı
+    varyantlarda (ablasyon) verilmez — ablasyon semantiği korunur.
+    """
+    if not model.cfg.use_residual_input:
+        return None
+    res_peak = batch["residual"].topk(8, dim=-1).values.mean(dim=-1)   # [B, N]
+    pei = batch.get("phys_edge_index", batch["edge_index"])
+    return smooth_on_graph(res_peak, pei)
 
 
 def total_loss(out: dict, batch: dict, mcfg: ModelConfig) -> torch.Tensor:
@@ -56,7 +70,8 @@ def train_model(train_set, val_set, mcfg: ModelConfig, tcfg: TrainConfig,
         model.train()
         tr_loss, nb = 0.0, 0
         for batch in iterate_batches(train_set, tcfg.batch_size, rng):
-            out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
+            out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"],
+                        res_prior=res_prior(model, batch))
             loss = total_loss(out, batch, mcfg)
             opt.zero_grad()
             loss.backward()
@@ -69,7 +84,8 @@ def train_model(train_set, val_set, mcfg: ModelConfig, tcfg: TrainConfig,
         with torch.no_grad():
             v_loss, vb = 0.0, 0
             for batch in iterate_batches(val_set, tcfg.batch_size):
-                out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
+                out = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"],
+                        res_prior=res_prior(model, batch))
                 v_loss += float(total_loss(out, batch, mcfg)); vb += 1
             v_loss /= max(vb, 1)
         if v_loss < best_val:
@@ -89,7 +105,8 @@ def predict(model: TopoFault, samples, batch_size: int = 16) -> dict:
     model.eval()
     outs = {k: [] for k in ["type_probs", "loc_probs", "severity", "res_pred"]}
     for batch in iterate_batches(samples, batch_size):
-        o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
+        o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"],
+                        res_prior=res_prior(model, batch))
         outs["type_probs"].append(F.softmax(o["type_logits"], dim=1))
         outs["loc_probs"].append(F.softmax(o["loc_logits"], dim=1))
         outs["severity"].append(o["severity"])
@@ -106,7 +123,8 @@ def predict_with_uncertainty(model: TopoFault, samples, n_samples: int = 20,
     for _ in range(n_samples):
         tp, lp = [], []
         for batch in iterate_batches(samples, batch_size):
-            o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"])
+            o = model(model_input(model, batch), batch["edge_index"], batch["edge_attr"],
+                        res_prior=res_prior(model, batch))
             tp.append(F.softmax(o["type_logits"], dim=1))
             lp.append(F.softmax(o["loc_logits"], dim=1))
         type_runs.append(torch.cat(tp))

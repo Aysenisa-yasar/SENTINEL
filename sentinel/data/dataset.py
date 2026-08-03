@@ -26,8 +26,8 @@ class NetworkStats:
     """Şebeke başına sağlıklı-durum kanal istatistikleri [N, C]."""
     mean: np.ndarray
     std: np.ndarray
-    res_mean: float
-    res_std: float
+    res_mean: np.ndarray   # [N] — DÜĞÜM BAŞINA sağlıklı residüel seviyesi
+    res_std: np.ndarray    # [N]
 
 
 def healthy_stats(scenarios: list[Scenario]) -> NetworkStats:
@@ -35,11 +35,16 @@ def healthy_stats(scenarios: list[Scenario]) -> NetworkStats:
     if not healthy:  # sağlıklı örnek yoksa arıza öncesi pencereleri kullan
         healthy = scenarios
     Xs = np.stack([s.X for s in healthy])          # [S, N, T, C]
-    Rs = np.stack([s.residual for s in healthy])
+    Rs = np.stack([s.residual for s in healthy])   # [S, N, T]
     mean = Xs.mean(axis=(0, 2))                    # [N, C]
     std = Xs.std(axis=(0, 2)) + 1e-6
-    return NetworkStats(mean=mean, std=std,
-                        res_mean=float(Rs.mean()), res_std=float(Rs.std() + 1e-9))
+    # residüel normalizasyonu DÜĞÜM BAŞINA: sistematik yerel taban (ör. trafo
+    # komşuluğunda yaklaşım artığı) sıfırlanır; ölçüm kanallarıyla aynı ilke —
+    # işletmeci her düğümün sağlıklı seviyesini bilir. Ortak std kullanılır ki
+    # tepe büyüklükleri düğümler arasında karşılaştırılabilir kalsın.
+    res_mean = Rs.mean(axis=(0, 2))                # [N]
+    res_std = np.full_like(res_mean, float(Rs.std()) + 1e-9)
+    return NetworkStats(mean=mean, std=std, res_mean=res_mean, res_std=res_std)
 
 
 def to_graph_sample(sc: Scenario, grid: Grid, stats: NetworkStats) -> Data:
@@ -57,7 +62,7 @@ def to_graph_sample(sc: Scenario, grid: Grid, stats: NetworkStats) -> Data:
 
     Xz = np.clip((sc.X - stats.mean[:, None, :]) / stats.std[:, None, :], -8, 8)
     Xz[mask < 0.5] = 0.0
-    Rz = np.clip((sc.residual - stats.res_mean) / stats.res_std, -8, 8)
+    Rz = np.clip((sc.residual - stats.res_mean[:, None]) / stats.res_std[:, None], -8, 8)
     Rz = Rz * res_valid[:, None]
     ea = grid.edge_attr / (grid.edge_attr.std(axis=0) + 1e-6)  # şebeke içi ölçekleme
     d = Data(

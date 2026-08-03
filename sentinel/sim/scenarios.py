@@ -25,16 +25,35 @@ Kirchhoff residüeli POZİTİF BİLEŞENDE hesaplanır ve dengeli durumda öncek
 (tek fazlı) tanıma birebir indirgenir.
 """
 import copy
+import os
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandapower as pp
 
 from ..config import SimConfig
-from .networks import Grid
+from .networks import Grid, load_grid
+
+
+def silence_solver_noise():
+    """pandapower/numpy uyarılarını kapatır.
+
+    Ölçüldü: üç fazlı çözümde uyarı üretimi tek başına 3 KAT yavaşlatıyor
+    (686 ms → 230 ms/çözüm). Enerjisiz baralarda sıfıra bölme uyarıları
+    beklenen davranıştır (nan_to_num ile ele alınır), bilgi taşımaz.
+    """
+    warnings.filterwarnings("ignore")
+    np.seterr(all="ignore")
 
 CHANNELS = ["vm1_pu", "va1_degree", "p_mw", "q_mvar", "v2_ratio_pct", "v0_ratio_pct"]
 N_CHANNELS = len(CHANNELS)
+# negatif bileşen residüel bacağının ağırlığı. Tarama (hit@1/hit@3, arıza
+# barasının sapma sıralamasındaki yeri): 1.0'da aşırı yük %67/67'ye düşüyor
+# (r2 dengeli arızada sinyalsiz gürültü), 0.6'da üç sınıf da dengeli:
+# kısa devre %92/100, aşırı yük %92/92, faz dengesizliği %83/92
+R2_SCALE = 0.6
 A = np.exp(2j * np.pi / 3)   # 120° operatörü
 
 
@@ -97,21 +116,45 @@ def kirchhoff_residual(vph: np.ndarray, sph: np.ndarray, grid: Grid,
         iph = np.conj(3.0 * (-sph) / grid.base_mva / vph)
     iph = np.nan_to_num(iph, nan=0.0, posinf=0.0, neginf=0.0)
 
-    _, i1, _ = sequence_transform(iph[0], iph[1], iph[2])
-    _, v1, _ = sequence_transform(vph[0], vph[1], vph[2])
+    i0, i1, i2 = sequence_transform(iph[0], iph[1], iph[2])
+    v0, v1, v2 = sequence_transform(vph[0], vph[1], vph[2])
 
     idx = grid.ppc_index
-    V = np.zeros(grid.ybus.shape[0], dtype=complex)
-    V[idx] = v1
-    I_meas = np.zeros_like(V)
-    # birleşik (fused) baralar aynı ppc düğümüne düşer → akımlar toplanır
-    np.add.at(I_meas, idx, i1)
+    n_ppc = grid.ybus.shape[0]
+    diag = np.abs(np.diag(grid.ybus))[idx]
 
-    s_calc = V * np.conj(grid.ybus @ V)
-    s_meas = V * np.conj(I_meas)
-    raw = np.abs(s_calc - s_meas)[idx]
-    noise_floor = np.abs(np.diag(grid.ybus))[idx] * noise_vm + 1e-3
-    return (raw / noise_floor).astype(np.float32)
+    # --- pozitif bileşen: güç uyuşmazlığı (önceki tanım) ---
+    V1 = np.zeros(n_ppc, dtype=complex)
+    V1[idx] = v1
+    I1 = np.zeros(n_ppc, dtype=complex)
+    np.add.at(I1, idx, i1)   # fused baralar aynı ppc düğümüne düşer → toplanır
+    r1 = np.abs((V1 * np.conj(grid.ybus @ V1) - V1 * np.conj(I1)))[idx]
+    r1 = r1 / (diag * noise_vm + 1e-3)
+
+    # --- negatif bileşen: AKIM uyuşmazlığı ---
+    # Delta bağlı dengesizlik arızası net güç çekmez; pozitif bileşen residüeli
+    # onu zor görür (ölçüldü: hit@1 %25). İmzası negatif bileşen ağındadır:
+    # sağlıklı barada ağın söylediği akım Y·V2 ile ölçülen enjeksiyon I2 tutarlı,
+    # gizli dengesizlik kaynağının barasında tutmaz. Güç yerine akım uyuşmazlığı
+    # kullanılır ki küçük |V2| sinyali bir kez daha sönümlemesin. Hat için
+    # Y2 = Y1 (pasif eleman); trafolar için yaklaşıklıktır.
+    V2 = np.zeros(n_ppc, dtype=complex)
+    V2[idx] = v2
+    I2 = np.zeros(n_ppc, dtype=complex)
+    np.add.at(I2, idx, i2)
+    r2 = np.abs(((grid.ybus @ V2) - I2))[idx]
+    r2 = r2 / (diag * noise_vm + 1e-3)
+
+    # trafo baralarında r2 güvenilmez (Y2≈Y1 yaklaşımı bozulur) → maskele
+    if grid.r2_mask is not None:
+        r2 = r2 * grid.r2_mask
+
+    # iki bacağın MAKSİMUMU: r1 kısa devre/aşırı yükü, r2 faz dengesizliğini
+    # tepeler. Toplam yerine maksimum: dengeli arızada r2 sinyalsiz gürültüdür
+    # ve toplanırsa r1'in tepesini bulanıklaştırır (ölçüldü: aşırı yük hit@3
+    # %100→%67); maksimumda her düğümde sinyal taşıyan bacak konuşur, öbürünün
+    # gürültüsü tepeyi kaydırmaz
+    return np.maximum(r1, R2_SCALE * r2).astype(np.float32)
 
 
 def _base_profile(rng, T: int) -> np.ndarray:
@@ -279,20 +322,58 @@ def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
                                 "fault_phase": "ABC"[fault_phase] if fault_type else None})
 
 
+_WORKER: dict = {}
+
+
+def _init_worker(grid_name: str):
+    """Alt süreç başlangıcı: uyarıları sustur, şebekeyi bir kez kur."""
+    silence_solver_noise()
+    _WORKER["grid"] = load_grid(grid_name)
+
+
+def _make_one(task):
+    """Tek senaryo üretir; yakınsamazsa sınırlı sayıda yeniden dener."""
+    cls, cfg, seed = task
+    grid = _WORKER["grid"]
+    rng = np.random.default_rng(seed)
+    for _ in range(6):
+        sc = simulate_scenario(grid, cls, cfg, rng)
+        if sc is not None:
+            return sc
+    return None
+
+
 def generate_split(grid: Grid, n_scenarios: int, class_weights, cfg: SimConfig,
-                   seed: int) -> list[Scenario]:
-    """Bir veri bölmesi (train/val/test) için senaryo listesi üretir."""
+                   seed: int, n_workers: int | None = None) -> list[Scenario]:
+    """Bir veri bölmesi (train/val/test) için senaryo listesi üretir.
+
+    Üç fazlı çözüm pahalıdır (~230 ms/adım); senaryolar birbirinden bağımsız
+    olduğu için süreçler arasında paylaştırılır. Her senaryonun kendi tohumu
+    vardır (SeedSequence) — yani sonuç, işçi sayısından BAĞIMSIZ olarak
+    yeniden üretilebilirdir.
+    """
+    silence_solver_noise()
     rng = np.random.default_rng(seed)
     counts = rng.multinomial(n_scenarios, np.array(class_weights) / np.sum(class_weights))
-    out = []
+
+    tasks = []
+    children = np.random.SeedSequence(seed).spawn(int(counts.sum()))
+    k = 0
     for cls, cnt in enumerate(counts):
-        made = 0
-        attempts = 0
-        while made < cnt and attempts < cnt * 4 + 20:
-            attempts += 1
-            sc = simulate_scenario(grid, cls, cfg, rng)
-            if sc is not None:
-                out.append(sc)
-                made += 1
+        for _ in range(int(cnt)):
+            tasks.append((cls, cfg, children[k]))
+            k += 1
+
+    if n_workers is None:
+        n_workers = max(1, min(os.cpu_count() or 1, 8))
+
+    if n_workers <= 1 or len(tasks) < 4:
+        _WORKER["grid"] = grid
+        out = [s for s in map(_make_one, tasks) if s is not None]
+    else:
+        with ProcessPoolExecutor(max_workers=n_workers, initializer=_init_worker,
+                                 initargs=(grid.name,)) as ex:
+            out = [s for s in ex.map(_make_one, tasks, chunksize=2) if s is not None]
+
     rng.shuffle(out)
     return out

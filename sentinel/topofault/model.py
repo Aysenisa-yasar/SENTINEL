@@ -42,10 +42,18 @@ class TopoFault(nn.Module):
         self.loc_head = nn.Linear(h, 1)
         self.sev_head = nn.Sequential(nn.Linear(h, 1), nn.Softplus())
         self.res_head = nn.Linear(h, 1)   # fizik: düğüm residüel öngörüsü
+        # fizik ön-bilgisi: residüel tepesi konum için güçlü bir işarettir
+        # (ham sinyalde hit@1 %75-100 ölçüldü). Öğrenilebilir ölçekle konum
+        # logit'ine eklenir; model sinyali sıfırdan keşfetmek yerine düzeltir.
+        self.prior_scale = nn.Parameter(torch.tensor(1.0))
 
     def forward(self, x: torch.Tensor, edge_index: torch.Tensor,
-                edge_attr: torch.Tensor):
-        """x: [B, N, T, C] → sözlük (type_logits, loc_logits, severity, res_pred)."""
+                edge_attr: torch.Tensor, res_prior: torch.Tensor | None = None):
+        """x: [B, N, T, C] → sözlük (type_logits, loc_logits, severity, res_pred).
+
+        res_prior: [B, N] yumuşatılmış residüel tepesi (z-uzayı) — verilirse
+        konum logit'ine öğrenilebilir ölçekle eklenir (fizik ön-bilgisi).
+        """
         B, N, T, C = x.shape
         flat = x.reshape(B * N, T, C)
         if self.cfg.temporal:
@@ -67,9 +75,12 @@ class TopoFault(nn.Module):
 
         hb = h.view(B, N, -1)
         pooled = hb.mean(dim=1)                           # [B, H]
+        loc = self.loc_head(hb).squeeze(-1)               # [B, N]
+        if res_prior is not None:
+            loc = loc + self.prior_scale * res_prior
         return dict(
             type_logits=self.type_head(pooled),           # [B, 5]
-            loc_logits=self.loc_head(hb).squeeze(-1),     # [B, N]
+            loc_logits=loc,
             severity=self.sev_head(pooled).squeeze(-1),   # [B]
             res_pred=self.res_head(hb).squeeze(-1),       # [B, N]
         )

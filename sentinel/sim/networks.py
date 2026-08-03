@@ -31,6 +31,7 @@ class Grid:
     phys_edge_index: np.ndarray = None  # [2, Ep] YALNIZ elektriksel (Ybus) kenarlar
     fault_scale: np.ndarray = None      # [N] bara başına arıza güç ölçeği (MW)
     ikss_1ph_ka: np.ndarray = None      # [N] IEC 60909 tek-faz kısa devre akımı
+    r2_mask: np.ndarray = None          # [N] 0=trafo barası (r2 güvenilmez)
 
     @property
     def n_nodes(self) -> int:
@@ -234,7 +235,19 @@ def load_grid(name: str) -> Grid:
     scale, ikss = _fault_scale(net)
     net = _to_asymmetric(net)
 
+    # negatif bileşen residüeli (r2) trafo baralarında güvenilmez: Y2 ≈ Y1
+    # yaklaşımı orada geçersizdir (Dyn vektör grubu sekans kaydırır) ve trafo
+    # barası şebekedeki HERHANGİ bir dengesizliğe anten gibi tepki verir —
+    # ölçüldü: CIGRE MV sağlıklı durumda trafo baraları residüel 4-6.7,
+    # diğerleri ~0.8. Bu baralarda r2 maskelenir, r1 konuşur.
+    bus_pos = {b: i for i, b in enumerate(net.bus.index)}
+    r2_mask = np.ones(len(net.bus), dtype=np.float32)
+    for _, tr in net.trafo.iterrows():
+        for b in (int(tr.hv_bus), int(tr.lv_bus)):
+            if b in bus_pos:
+                r2_mask[bus_pos[b]] = 0.0
+
     return Grid(name=name, net=net, edge_index=edge_index, edge_attr=edge_attr,
                 ybus=ybus, ppc_index=ppc_index, base_mva=base_mva,
                 phys_edge_index=_physics_edges(ybus, ppc_index),
-                fault_scale=scale, ikss_1ph_ka=ikss)
+                fault_scale=scale, ikss_1ph_ka=ikss, r2_mask=r2_mask)

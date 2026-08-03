@@ -34,7 +34,9 @@ from sentinel.faultverse.vae import generate, train_vae
 from sentinel.integrate.inject import hop_neighbors, inject
 from sentinel.integrate.loop import generation_quota
 from sentinel.sim.networks import load_grid
-from sentinel.sim.scenarios import generate_split
+from sentinel.sim.scenarios import generate_split, silence_solver_noise
+
+silence_solver_noise()   # üç fazlı çözümde uyarı üretimi 3 kat yavaşlatıyor
 from sentinel.topofault.train import predict, predict_with_uncertainty
 
 
@@ -85,18 +87,18 @@ def main():
     if scen is None:
         log(f"Senaryolar simüle ediliyor "
             f"(train {scfg.n_train} / val {scfg.n_val} / test {scfg.n_test} "
-            f"/ unseen {scfg.n_unseen})…")
+            f"/ unseen {scfg.n_unseen})… üç fazlı çözüm, paralel")
         t0 = time.time()
-        scen = {
-            "train": generate_split(grid33, scfg.n_train, scfg.train_class_weights,
-                                    scfg, seed=scfg.seed),
-            "val": generate_split(grid33, scfg.n_val, scfg.eval_class_weights,
-                                  scfg, seed=scfg.seed + 1),
-            "test": generate_split(grid33, scfg.n_test, scfg.eval_class_weights,
-                                   scfg, seed=scfg.seed + 2),
-            "unseen": generate_split(grid_mv, scfg.n_unseen, scfg.eval_class_weights,
-                                     scfg, seed=scfg.seed + 3),
-        }
+        scen = {}
+        for split, grid_, count, wts, sd in [
+                ("train", grid33, scfg.n_train, scfg.train_class_weights, scfg.seed),
+                ("val", grid33, scfg.n_val, scfg.eval_class_weights, scfg.seed + 1),
+                ("test", grid33, scfg.n_test, scfg.eval_class_weights, scfg.seed + 2),
+                ("unseen", grid_mv, scfg.n_unseen, scfg.eval_class_weights, scfg.seed + 3)]:
+            ts = time.time()
+            scen[split] = generate_split(grid_, count, wts, scfg, seed=sd)
+            log(f"  {split}: {len(scen[split])}/{count} senaryo "
+                f"({time.time() - ts:.0f} sn)")
         torch.save({"schema": CACHE_SCHEMA, "scen": scen}, cache)
         log(f"Simülasyon bitti ({time.time() - t0:.0f} sn). Önbellek: {cache}")
 
