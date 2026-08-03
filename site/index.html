@@ -737,6 +737,7 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
             <span><span class="grad"></span> Gerilim sapması |Δv| (artan)</span>
             <span><span class="ring"></span> Gerçek kaynak</span>
             <span><span class="ringp"></span> TopoFault tahmini</span>
+            <span>◌ soluk kesikli = sensör yok (model görmedi)</span>
             <span>◼ içi boş düğüm = enerjisiz</span>
           </div>
         </div>
@@ -745,7 +746,8 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
             <div class="tel-row"><span class="k">Senaryo</span><span class="v bad" id="ssType">—</span></div>
             <div class="tel-row"><span class="k">Şiddet</span><span class="v info" id="ssSev">—</span></div>
             <div class="tel-row"><span class="k">Arıza düğümü (gizli)</span><span class="v info" id="ssTrue">—</span></div>
-            <div class="tel-row"><span class="k">En yüksek |Δv|</span><span class="v bad" id="ssMaxDev">—</span></div>
+            <div class="tel-row"><span class="k">Sensör kapsaması</span><span class="v info" id="ssCov">—</span></div>
+            <div class="tel-row"><span class="k">En yüksek |Δv| (ölçülen)</span><span class="v bad" id="ssMaxDev">—</span></div>
           </div>
           <div class="strip">
             <h5 id="stripLab">Kaynak düğüm ölçümü · v (pu)</h5>
@@ -1270,9 +1272,24 @@ groupedBars(document.getElementById("chartClassF1"),
   function T(){return scen().vm[0].length;}
   function base(n){var v=scen().vm[n];return (v[0]+v[1]+v[2]+v[3])/4;}
   function dev(n,t){return Math.abs(scen().vm[n][t]-base(n));}
+
+  /* --- kısmi gözlenebilirlik (eski site_data.js ile geriye uyumlu) ---
+     mask[i]=0  → o düğümde sensör yok; model o ölçümü HİÇ görmedi
+     resValid[i]=0 → Kirchhoff residüeli orada hesaplanamaz (komşusu ölçülmüyor)
+     coverage → senaryonun sensör kapsama oranı                              */
+  function sensored(sc,i){return !sc.mask || sc.mask[i]===1;}
+  function resOk(sc,i){return !sc.resValid || sc.resValid[i]===1;}
+  function coverage(sc){return typeof sc.coverage==="number"?sc.coverage:1;}
+  function hasMask(sc){return !!sc.mask;}
+
   function dmax(){
+    // ölçek yalnız SENSÖRLÜ düğümlerden kurulur: ölçülmeyen düğümün sapması
+    // operatörün göremeyeceği bir büyüklüktür, renk rampasını sürüklememeli
     var m=1e-4,s=scen();
-    for(var n=0;n<s.vm.length;n++)for(var t=0;t<T();t++){var d=dev(n,t);if(d>m)m=d;}
+    for(var n=0;n<s.vm.length;n++){
+      if(!sensored(s,n))continue;
+      for(var t=0;t<T();t++){var d=dev(n,t);if(d>m)m=d;}
+    }
     return m;
   }
   var DMAX=0;
@@ -1303,7 +1320,9 @@ groupedBars(document.getElementById("chartClassF1"),
       var b=document.createElement("button");
       b.className=i===st.scen?"on":"";
       b.setAttribute("aria-pressed",i===st.scen?"true":"false");
-      b.innerHTML='<span class="d" style="background:var('+classDot[sc.class]+')"></span>'+sc.label+' <span style="opacity:.65;font-family:var(--mono);font-size:11px">ş='+TR(sc.severity,1)+'</span>';
+      b.innerHTML='<span class="d" style="background:var('+classDot[sc.class]+')"></span>'+sc.label+
+        ' <span style="opacity:.65;font-family:var(--mono);font-size:11px">ş='+TR(sc.severity,1)+
+        (hasMask(sc)?' · kapsama %'+Math.round(coverage(sc)*100):'')+'</span>';
       b.addEventListener("click",function(){
         st.scen=i;resetScen();
         scenBox.children[i]&&scenBox.children[i].focus();
@@ -1313,7 +1332,7 @@ groupedBars(document.getElementById("chartClassF1"),
   }
 
   /* --- sahne --- */
-  var nodeEls=[],ringPred=null;
+  var nodeEls=[],numEls=[],ringPred=null;
   function buildStage(){
     var tp=topo(),W=640,H=420,mx=42,my=40;
     var px=function(c){return mx+c[0]*(W-2*mx);}, py=function(c){return my+c[1]*(H-2*my);};
@@ -1327,15 +1346,31 @@ groupedBars(document.getElementById("chartClassF1"),
     s+='<circle id="ringPred" cx="'+px(tp.coords[sc.predBus])+'" cy="'+py(tp.coords[sc.predBus])+'" r="'+(r+13)+'" fill="none" stroke="var(--fault)" stroke-width="2.5" stroke-dasharray="6 5" opacity="0"/>';
     for(var n=0;n<tp.n;n++){
       s+='<circle class="simnode" data-i="'+n+'" cx="'+px(tp.coords[n])+'" cy="'+py(tp.coords[n])+'" r="'+r+'" fill="var(--line)" stroke="var(--bg-2)" stroke-width="2" style="cursor:pointer"/>';
-      s+='<text x="'+px(tp.coords[n])+'" y="'+(py(tp.coords[n])+3.5)+'" text-anchor="middle" font-size="'+(tp.n>20?8.5:10)+'" fill="var(--bg-2)" font-weight="700" pointer-events="none">'+n+'</text>';
+      s+='<text class="simnum" data-i="'+n+'" x="'+px(tp.coords[n])+'" y="'+(py(tp.coords[n])+3.5)+'" text-anchor="middle" font-size="'+(tp.n>20?8.5:10)+'" fill="var(--bg-2)" font-weight="700" pointer-events="none">'+n+'</text>';
     }
     s+='</svg>';
     stage.innerHTML=s;
     nodeEls=Array.prototype.slice.call(stage.querySelectorAll(".simnode"));
+    numEls=Array.prototype.slice.call(stage.querySelectorAll(".simnum"));
     ringPred=stage.querySelector("#ringPred");
     nodeEls.forEach(function(el){
       var i=+el.getAttribute("data-i");
-      function nodeTip(){var sc=scen();return "<b>Düğüm #"+i+"</b><br>v = "+TR(sc.vm[i][st.t],3)+" pu<br>residüel z = "+TR(sc.res[i][st.t],1)+"<br><span style='opacity:.7'>seç → ölçüm grafiği</span>";}
+      function nodeTip(){
+        var sc=scen(),h="<b>Düğüm #"+i+"</b>";
+        if(!sensored(sc,i)){
+          // ölçüm yok: değeri gizlemiyoruz ama "ölçüm" diye sunmuyoruz —
+          // bu simülasyon gerçeği, modelin girdisi değil
+          h+="<br><span style='color:var(--gold)'>sensör yok</span>"+
+             "<br><span style='opacity:.75'>simülasyon gerçeği: "+TR(sc.vm[i][st.t],3)+" pu</span>"+
+             "<br><span style='opacity:.75'>model bu düğümü görmedi</span>";
+        }else{
+          h+="<br>v = "+TR(sc.vm[i][st.t],3)+" pu";
+          h+=resOk(sc,i)?"<br>residüel z = "+TR(sc.res[i][st.t],1)
+                        :"<br><span style='color:var(--gold)'>residüel tanımsız</span>"+
+                          "<span style='opacity:.7'> (komşu ölçülmüyor)</span>";
+        }
+        return h+"<br><span style='opacity:.7'>seç → ölçüm grafiği</span>";
+      }
       el.setAttribute("tabindex","0");
       el.setAttribute("role","button");
       el.setAttribute("aria-label","Düğüm "+i+" ölçümünü göster");
@@ -1360,14 +1395,33 @@ groupedBars(document.getElementById("chartClassF1"),
     nodeEls.forEach(function(el){
       var i=+el.getAttribute("data-i");
       var v=sc.vm[i][st.t];
-      if(v<0.2){el.setAttribute("fill","transparent");el.setAttribute("stroke","var(--ink-3)");el.setAttribute("stroke-dasharray","3 3");}
-      else{el.setAttribute("fill",ramp(dev(i,st.t)/DMAX));el.setAttribute("stroke","var(--bg-2)");el.removeAttribute("stroke-dasharray");}
+      if(!sensored(sc,i)){
+        // sensörsüz düğüm: model burayı hiç görmedi → renklendirme yapılmaz,
+        // aksi hâlde ölçülmüş gibi görünürdü
+        el.setAttribute("fill","transparent");
+        el.setAttribute("stroke","var(--ink-3)");
+        el.setAttribute("stroke-dasharray","2 4");
+        el.setAttribute("opacity",".5");
+      }else if(v<0.2){
+        el.setAttribute("fill","transparent");el.setAttribute("stroke","var(--ink-3)");
+        el.setAttribute("stroke-dasharray","3 3");el.setAttribute("opacity","1");
+      }else{
+        el.setAttribute("fill",ramp(dev(i,st.t)/DMAX));el.setAttribute("stroke","var(--bg-2)");
+        el.removeAttribute("stroke-dasharray");el.setAttribute("opacity","1");
+      }
+    });
+    // içi boş düğümlerde koyu rakam okunmaz → soluk açık renge çevir
+    numEls.forEach(function(tx){
+      var i=+tx.getAttribute("data-i");
+      var hollow=!sensored(sc,i)||sc.vm[i][st.t]<0.2;
+      tx.setAttribute("fill",hollow?"var(--ink-3)":"var(--bg-2)");
     });
     var atEnd=st.t>=T()-1;
     if(ringPred)ringPred.setAttribute("opacity",atEnd?"1":"0");
     tLab.textContent="t = "+st.t+" / "+(T()-1);
     slider.value=st.t;
-    var m=0;for(var n=0;n<sc.vm.length;n++)m=Math.max(m,dev(n,st.t));
+    // en yüksek sapma da yalnız ölçülen düğümlerden
+    var m=0;for(var n=0;n<sc.vm.length;n++){if(sensored(sc,n))m=Math.max(m,dev(n,st.t));}
     document.getElementById("ssMaxDev").textContent=TR(m,3)+" pu";
     if(atEnd)showVerdict();else hideVerdict();
     drawCursor();
@@ -1391,7 +1445,9 @@ groupedBars(document.getElementById("chartClassF1"),
   var stripBox=document.getElementById("stripSvg");
   function drawStrip(){
     var sc=scen(),n=st.sel===null?sc.trueBus:st.sel;
-    document.getElementById("stripLab").textContent="Düğüm #"+n+" ölçümü"+(n===sc.trueBus?" · kaynak":"");
+    var lab="Düğüm #"+n+(sensored(sc,n)?" ölçümü":" · SENSÖR YOK (simülasyon gerçeği)");
+    if(n===sc.trueBus)lab+=" · kaynak";
+    document.getElementById("stripLab").textContent=lab;
     var W=320,H=168,L=34,R=8;
     var vm=sc.vm[n],res=sc.res[n];
     var vmin=Math.min.apply(0,vm),vmax=Math.max.apply(0,vm);if(vmax-vmin<.02){vmax+=.01;vmin-=.01;}
@@ -1406,8 +1462,15 @@ groupedBars(document.getElementById("chartClassF1"),
     s+='<text x="2" y="102" font-size="9" fill="var(--ink-3)">resid. z</text>';
     s+='<line x1="'+L+'" y1="62" x2="'+(W-R)+'" y2="62" stroke="var(--line-soft)"/>';
     s+='<line x1="'+L+'" y1="148" x2="'+(W-R)+'" y2="148" stroke="var(--line-soft)"/>';
-    s+='<polyline points="'+p1+'" fill="none" stroke="var(--ch-blue)" stroke-width="2"/>';
-    s+='<polyline points="'+p2+'" fill="none" stroke="var(--ch-red)" stroke-width="2"/>';
+    // sensörsüz düğümde eğri kesikli çizilir: gösterilen şey ölçüm değil,
+    // simülasyonun gerçeği — model bu seriyi hiç görmedi
+    var obs=sensored(sc,n), rok=resOk(sc,n);
+    s+='<polyline points="'+p1+'" fill="none" stroke="var(--ch-blue)" stroke-width="2"'+
+       (obs?'':' stroke-dasharray="4 3" opacity=".55"')+'/>';
+    s+='<polyline points="'+p2+'" fill="none" stroke="var(--ch-red)" stroke-width="2"'+
+       (obs&&rok?'':' stroke-dasharray="4 3" opacity=".45"')+'/>';
+    if(!obs)s+='<text x="'+(W-R)+'" y="16" text-anchor="end" font-size="9" fill="var(--gold)">sensör yok</text>';
+    else if(!rok)s+='<text x="'+(W-R)+'" y="102" text-anchor="end" font-size="9" fill="var(--gold)">residüel tanımsız</text>';
     s+='<line id="stripCur" x1="'+X(st.t)+'" y1="6" x2="'+X(st.t)+'" y2="'+(H-14)+'" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="3 3"/>';
     s+='<text x="'+L+'" y="'+(H-2)+'" font-size="9" fill="var(--ink-3)">t=0</text>';
     s+='<text x="'+(W-R)+'" y="'+(H-2)+'" text-anchor="end" font-size="9" fill="var(--ink-3)">t='+(T()-1)+'</text>';
@@ -1444,7 +1507,15 @@ groupedBars(document.getElementById("chartClassF1"),
     var sc=scen();
     document.getElementById("ssType").textContent=sc.label;
     document.getElementById("ssSev").textContent=TR(sc.severity,2)+" (0,5–2,5)";
-    document.getElementById("ssTrue").textContent="#"+sc.trueBus+" · sensör görmez";
+    document.getElementById("ssTrue").textContent="#"+sc.trueBus+
+      (hasMask(sc)&&!sensored(sc,sc.trueBus)?" · bu düğümde sensör de yok":" · sensör görmez");
+    var covEl=document.getElementById("ssCov");
+    if(covEl){
+      var nObs=sc.mask?sc.mask.reduce(function(a,b){return a+b;},0):topo().n;
+      covEl.textContent=hasMask(sc)
+        ? "%"+Math.round(coverage(sc)*100)+" ("+nObs+"/"+topo().n+" düğüm)"
+        : "%100 (tam)";
+    }
     hideVerdict();paint();drawStrip();
   }
   resetScen();
