@@ -72,8 +72,11 @@ sentinel/
   topofault/   uzay-zamansal GNN, fizik kaybı (PINN), eğitim, MC-dropout
   integrate/   A→B enjeksiyon hattı, kapalı döngü üretim kotası
   evalx/       metrikler, ablasyon/TSTR deneyleri, figürler
-scripts/       run_pipeline.py (uçtan uca), build_demo.py (demo paneli)
+scripts/       run_pipeline.py (uçtan uca), build_demo.py (demo paneli),
+               led_bridge.py (teşhis → Raspberry Pi LED köprüsü)
+hardware/      LED sunucusu ve maket bağlantı şeması — bkz. hardware/README.md
 web/           React tanıtım sitesi (Vite + TS + Tailwind) — bkz. web/README.md
+docs/          veri seti uygunluk matrisi
 ```
 
 ## Ekip
