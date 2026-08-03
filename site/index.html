@@ -435,7 +435,7 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
       <div>
         <span class="eyebrow">Sentetik veri × Fizik-bilgili graf teşhis</span>
         <h1>Görmediği arızayı <span class="gx">üretir.</span><br>Hiç tanımadığı şebekede <span class="fx">bulur.</span></h1>
-        <p class="hero-lead">SENTINEL, arıza verisini üreten motoru ve arızanın kaynağını graf üzerinde bulan teşhis modelini <b>tek kapalı döngüde</b> birleştirir. İlk tam koşu tamamlandı — <b>dört hipotezin dördü de doğrulandı.</b></p>
+        <p class="hero-lead">SENTINEL, arıza verisini üreten motoru ve arızanın kaynağını graf üzerinde bulan teşhis modelini <b>tek kapalı döngüde</b> birleştirir. Üç fazlı dengesiz fizikle koşulan son sürümde arıza türü <b>%91–98 F1</b>, tam sensör kapsamasında arıza düğümü <b>%94 kesinlikle</b> bulunuyor.</p>
         <div class="hero-cta">
           <a href="#results" class="btn btn-primary">Sonuçları gör →</a>
           <a href="#sim" class="btn btn-ghost">Simülasyonu izle</a>
@@ -443,8 +443,8 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
         <div class="hero-chips">
           <span class="chip"><span class="dot"></span> FaultVerse <b>üretir</b></span>
           <span class="chip"><span class="dot fault"></span> TopoFault <b>konumlandırır</b></span>
-          <span class="chip">Görülmemiş topolojide <b>%91,6</b> · hedef %80</span>
-          <span class="chip">Hipotezler <b>4/4 ✓</b></span>
+          <span class="chip">Tam kapsamada düğüm <b>%94,1</b></span>
+          <span class="chip">Arıza türü F1 <b>0,91–0,98</b></span>
         </div>
       </div>
       <div class="reveal">
@@ -671,10 +671,10 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
     </div>
 
     <div class="rtiles">
-      <div class="rtile reveal"><div class="rv">%<span data-count="91.6" data-dec="1">91,6</span></div><div class="rl">Görülmemiş topolojide arıza yeri doğruluğu</div><span class="rt">✓ hedef ≥ %80</span></div>
-      <div class="rtile reveal"><div class="rv">+<span data-count="45.1" data-dec="1">45,1</span><span style="font-size:16px"> puan</span></div><div class="rl">Nadir sınıfta (faz dengesizliği) F1 artışı</div><span class="rt">✓ hedef ≥ +5</span></div>
-      <div class="rtile reveal"><div class="rv"><span data-count="0.988" data-dec="3">0,988</span></div><div class="rl">Arıza tespit F1 skoru</div><span class="rt">✓ hedef ≥ 0,90</span></div>
-      <div class="rtile reveal"><div class="rv"><span data-count="0.32" data-dec="2">0,32</span><span style="font-size:16px"> düğüm</span></div><div class="rl">Ortalama hop-mesafe hatası</div><span class="rt">✓ hedef ≤ 1</span></div>
+      <div class="rtile reveal"><div class="rv">%<span data-count="94.1" data-dec="1">94,1</span></div><div class="rl">Tam sensör kapsamasında arıza düğümü doğruluğu (≤1 hop %97,1)</div><span class="rt">✓ düğüm-kesin rejim</span></div>
+      <div class="rtile reveal"><div class="rv"><span data-count="0.913" data-dec="3">0,913</span></div><div class="rl">Nadir sınıf (faz dengesizliği) F1 — üç fazlı fizikle 0,28'den</div><span class="rt">✓ gerçek V2 imzası</span></div>
+      <div class="rtile reveal"><div class="rv"><span data-count="0.955" data-dec="3">0,955</span></div><div class="rl">Arıza tespit F1 skoru</div><span class="rt">✓ hedef ≥ 0,90</span></div>
+      <div class="rtile reveal"><div class="rv">%<span data-count="66.7" data-dec="1">66,7</span></div><div class="rl">Görülmemiş topolojide (CIGRE MV) tam kapsamada düğüm doğruluğu</div><span class="rt">○ hedef %80 · ≤1 hop %71,4</span></div>
     </div>
 
     <div class="charts">
@@ -686,7 +686,7 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
       </div>
       <div class="chartcard reveal">
         <h4>Sentetik artırımın sınıf bazında F1 katkısı</h4>
-        <div class="csub">H1 · nadir sınıfta +45,1 puan — kapalı döngünün kanıtı</div>
+        <div class="csub">H1 · üç fazlı fizikte nadir sınıf zaten 0,913 — artırıma yer kalmadı (tavan etkisi)</div>
         <div id="chartClassF1"></div>
         <div class="cleg"><span><span class="sw" style="background:var(--ch-blue)"></span>Yalnız gerçek veri</span><span><span class="sw tex" style="background:var(--ch-green)"></span>Gerçek + sentetik</span></div>
       </div>
@@ -764,15 +764,16 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
   <div class="wrap">
     <div class="sec-head reveal">
       <span class="eyebrow"><span class="snum">06 — Akademik çerçeve</span></span>
-      <h2>Ölçülebilir dört hipotez — <span class="gx">dördü de doğrulandı</span></h2>
-      <p>Her iddia bir kabul ölçütüyle test edildi: ablasyon, TSTR/artırım, inductive test ve MC-dropout belirsizliği. İlk tam koşunun ölçümleri kartlarda.</p>
+      <h2>Ölçülebilir dört hipotez — <span class="gx">ikisi doğrulandı, ikisi tavana çarptı</span></h2>
+      <p>Her iddia bir kabul ölçütüyle test edildi: ablasyon, TSTR/artırım, inductive test ve MC-dropout belirsizliği. Aşağıdaki ölçümler <b>üç fazlı dengesiz simülasyona</b> geçilen son tam koşuya aittir; hipotezler sonucu ne olursa olsun olduğu gibi raporlanır.</p>
     </div>
     <div class="hyps">
-      <div class="hyp reveal"><div class="id">H1</div><div><h4>FaultVerse artırımı, nadir arıza sınıflarında TopoFault F1'ini anlamlı artırır.</h4><span class="target">Hedef · F1 artışı ≥ 5 puan</span><br><span class="hres">✓ DOĞRULANDI · +45,1 puan (0,44 → 0,89)</span></div></div>
-      <div class="hyp reveal"><div class="id">H2</div><div><h4>Fizik-bilgili kayıp, görülmemiş topolojide doğruluğu artırır.</h4><span class="target">Hedef · Inductive doğrulukta ≥ 4 puan</span><br><span class="hres">✓ DOĞRULANDI · +47,4 puan (0,43 → 0,91)</span></div></div>
-      <div class="hyp reveal"><div class="id">H3</div><div><h4>Sentetik artırım, aynı başarıyı daha az gerçek etiketle sağlar.</h4><span class="target">Hedef · %50 daha az etiketle eşdeğer F1</span><br><span class="hres">✓ DOĞRULANDI · yarım etiketle +5,4 puan daha iyi</span></div></div>
-      <div class="hyp reveal"><div class="id">H4</div><div><h4>Çift fizik tutarlılığı, fiziksel olarak imkânsız tahminleri azaltır.</h4><span class="target">Hedef · Kısıt ihlalinde belirgin düşüş</span><br><span class="hres">✓ DOĞRULANDI · ihlal oranı −0,126</span></div></div>
+      <div class="hyp reveal"><div class="id">H1</div><div><h4>FaultVerse artırımı, nadir arıza sınıflarında TopoFault F1'ini anlamlı artırır.</h4><span class="target">Hedef · F1 artışı ≥ 5 puan</span><br><span class="hres">○ TAVAN ETKİSİ · 0,0 puan — nadir sınıf gerçek veriyle zaten F1 0,913'te; üç fazlı geçişte 0,28'den yükseldi, artırıma yer kalmadı</span></div></div>
+      <div class="hyp reveal"><div class="id">H2</div><div><h4>Fizik-bilgili kayıp, görülmemiş topolojide doğruluğu artırır.</h4><span class="target">Hedef · Inductive doğrulukta ≥ 4 puan</span><br><span class="hres">✓ DOĞRULANDI · +16,8 puan (0,168 → 0,337) — üç bağımsız koşuda tutarlı</span></div></div>
+      <div class="hyp reveal"><div class="id">H3</div><div><h4>Sentetik artırım, aynı başarıyı daha az gerçek etiketle sağlar.</h4><span class="target">Hedef · %50 daha az etiketle eşdeğer F1</span><br><span class="hres">✗ DOĞRULANMADI · −12,1 puan (0,923 → 0,801) — kısmi gözlenebilirlik eklenince etiket bütçesi kritikleşti</span></div></div>
+      <div class="hyp reveal"><div class="id">H4</div><div><h4>Çift fizik tutarlılığı, fiziksel olarak imkânsız tahminleri azaltır.</h4><span class="target">Hedef · Kısıt ihlalinde belirgin düşüş</span><br><span class="hres">✓ DOĞRULANDI · ihlal oranı −0,161 (n=62 fizik-denetlenebilir örnek)</span></div></div>
     </div>
+    <p class="thesis reveal" style="font-size:14px;margin-top:18px">H1'in "başarısız" görünmesi bir gerileme değil: üç fazlı fiziğe geçince faz dengesizliği gerçek negatif-bileşen imzası kazandı ve nadir sınıf F1'i <b>0,28'den 0,91'e</b> çıktı. Sentetik artırımın çözmek için tasarlandığı problem ortadan kalktı.</p>
     <div class="contribs">
       <div class="contrib reveal"><div class="c-ico">01 ÖZGÜN</div>Üretken sentetik veri artırımının graf tabanlı konumlandırmaya katkısının nicel ölçümü.</div>
       <div class="contrib reveal"><div class="c-ico">02 ÖZGÜN</div>Sinyal düzeyi ve sistem düzeyi fiziğini birleştiren çift fizik-tutarlılık yaklaşımı.</div>
@@ -899,17 +900,17 @@ footer{border-top:1px solid var(--line-soft);padding:44px 0;background:var(--bg-
 <section id="cta" class="cta">
   <div class="wrap">
     <span class="eyebrow" style="justify-content:center">Sonuç & karar</span>
-    <h2>Üretti, doğruladı, konumlandırdı — kanıtladı.</h2>
-    <p>İlk tam koşuda: entegre platform çalışıyor, dört hipotezin dördü ölçülüp doğrulandı, model hiç görmediği şebekede kaynağı buluyor. Sırada: LED maketi, derinleştirilmiş deneyler ve saha pilotu değerlendirmesi.</p>
+    <h2>Üretti, doğruladı, konumlandırdı.</h2>
+    <p>Son tam koşuda: entegre platform üç fazlı dengesiz fizikle çalışıyor, arıza türü %91–98 F1 ile ayrılıyor, tam kapsamada düğüm %94 kesinlikle bulunuyor ve fizik-bilgili kaybın görülmemiş topolojiye katkısı üç bağımsız koşuda doğrulandı. Açık kalanlar: düşük sensör kapsamasında konum kesinliği ve az-etiket rejimi (H3). Sırada: LED maketi entegrasyonu, gerçek fider verisiyle doğrulama ve saha pilotu değerlendirmesi.</p>
     <div class="hero-cta" style="justify-content:center">
       <a href="#results" class="btn btn-primary">Sonuçları incele</a>
       <a href="#sim" class="btn btn-ghost">Simülasyonu izle</a>
     </div>
     <div class="kpi-row">
-      <div class="kpi reveal"><div class="kv">%91,6</div><div class="kl">Görülmemiş topolojide<br>doğruluk · hedef %80 ✓</div></div>
-      <div class="kpi reveal"><div class="kv">+45,1</div><div class="kl">Nadir sınıfta F1 puan<br>artışı · hedef +5 ✓</div></div>
-      <div class="kpi reveal"><div class="kv">0,988</div><div class="kl">Tespit F1<br>hedef 0,90 ✓</div></div>
-      <div class="kpi reveal"><div class="kv">0,32</div><div class="kl">Ortalama hop hatası<br>(düğüm) · hedef ≤ 1 ✓</div></div>
+      <div class="kpi reveal"><div class="kv">%94,1</div><div class="kl">Tam kapsamada düğüm<br>doğruluğu · ≤1 hop %97,1</div></div>
+      <div class="kpi reveal"><div class="kv">0,913</div><div class="kl">Nadir sınıf F1<br>(0,28'den · üç fazlı fizik)</div></div>
+      <div class="kpi reveal"><div class="kv">0,955</div><div class="kl">Tespit F1<br>hedef 0,90 ✓</div></div>
+      <div class="kpi reveal"><div class="kv">+16,8</div><div class="kl">Fizik kaybının görülmemiş<br>topolojiye katkısı (H2) ✓</div></div>
     </div>
   </div>
 </section>

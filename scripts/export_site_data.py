@@ -129,8 +129,12 @@ def main():
             })
         scenarios[name] = out
 
+    # üretim tarihi rapordan türetilir; elle yazılırsa veri tazelendiğinde
+    # sessizce yanlış kalır
+    from datetime import datetime
     data = {
-        "generated": "2026-07-27",
+        "generated": datetime.fromtimestamp(
+            (OUT_DIR / "report.json").stat().st_mtime).strftime("%Y-%m-%d"),
         "classes": CLASS_TR,
         "topologies": topos,
         "scenarios": scenarios,
