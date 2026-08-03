@@ -1,6 +1,6 @@
 """FaultVerse — koşullu VAE (rapor §5.1).
 
-Arıza düğümünün [T, 4] ölçüm penceresini öğrenir; arıza türü + şiddete koşullu
+Arıza düğümünün [T, C] ölçüm penceresini öğrenir; arıza türü + şiddete koşullu
 olarak yeni, gerçekçi arıza sinyalleri üretir. Sinyaller z-skorlu ölçüm uzayında
 üretilir ve doğrudan graf düğümüne enjekte edilebilir (veri sözleşmesi).
 """
@@ -21,7 +21,7 @@ def make_condition(y_type: torch.Tensor, severity: torch.Tensor) -> torch.Tensor
 
 
 class ConditionalVAE(nn.Module):
-    def __init__(self, cfg: VAEConfig, T: int, channels: int = 4):
+    def __init__(self, cfg: VAEConfig, T: int, channels: int = 6):
         super().__init__()
         self.T, self.C = T, channels
         d = T * channels
@@ -49,7 +49,7 @@ class ConditionalVAE(nn.Module):
 
 def train_vae(signals: torch.Tensor, y_type: torch.Tensor, severity: torch.Tensor,
               cfg: VAEConfig, verbose: bool = True) -> ConditionalVAE:
-    """signals: [S, T, 4] gerçek arızalı düğüm pencereleri (z-skorlu)."""
+    """signals: [S, T, C] gerçek arızalı düğüm pencereleri (z-skorlu)."""
     torch.manual_seed(cfg.seed)
     model = ConditionalVAE(cfg, T=signals.shape[1], channels=signals.shape[2])
     opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)

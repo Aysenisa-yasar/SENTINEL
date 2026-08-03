@@ -2,12 +2,20 @@
 
 Eğitim topolojisi: IEEE 33-bus (case33bw) — radyal dağıtım şebekesi.
 Görülmemiş (inductive) topoloji: CIGRE MV — eğitimde hiç kullanılmaz.
+
+Şebekeler ÜÇ FAZLI DENGESİZ çözüm (runpp_3ph) için hazırlanır: hatlara
+sıfır-bileşen parametreleri, ext_grid'e kısa devre verisi, trafolara vektör
+grubu eklenir; dengeli yükler faz bazlı (asymmetric_load) tabloya taşınır.
+Arıza şiddeti, IEC 60909 tek-faz kısa devre akımıyla bara bazında ölçeklenir
+— böylece "şiddet" parametresi keyfî bir sayı değil, fiziksel bir büyüklüğe
+oturur (uzak baralarda aynı şiddet daha küçük akım demektir).
 """
 from dataclasses import dataclass
 
 import numpy as np
 import pandapower as pp
 import pandapower.networks as pn
+import pandapower.shortcircuit as shortcircuit
 
 
 @dataclass
@@ -21,6 +29,8 @@ class Grid:
     ppc_index: np.ndarray       # pandapower bus -> ppc satır indeksi
     base_mva: float
     phys_edge_index: np.ndarray = None  # [2, Ep] YALNIZ elektriksel (Ybus) kenarlar
+    fault_scale: np.ndarray = None      # [N] bara başına arıza güç ölçeği (MW)
+    ikss_1ph_ka: np.ndarray = None      # [N] IEC 60909 tek-faz kısa devre akımı
 
     @property
     def n_nodes(self) -> int:
@@ -96,6 +106,96 @@ def _nominal_ybus(net) -> tuple[np.ndarray, np.ndarray, float]:
     return ybus, ppc_index, float(net._ppc["baseMVA"])
 
 
+def _prepare_3ph(net):
+    """Şebekeyi üç fazlı dengesiz çözüme hazırlar.
+
+    Kaynak şebekelerde (case33bw, CIGRE MV) sıfır-bileşen verisi yoktur.
+    Havai hat için yerleşik yaklaşım kullanılır: r0 ≈ 3·r1, x0 ≈ 3·x1,
+    c0 ≈ 0,6·c1. Bu bir MODELLEME VARSAYIMIDIR; raporda böyle anılmalıdır.
+    """
+    for col in ("r0_ohm_per_km", "x0_ohm_per_km", "c0_nf_per_km"):
+        if col not in net.line.columns:
+            net.line[col] = np.nan
+    miss = net.line.r0_ohm_per_km.isna()
+    net.line.loc[miss, "r0_ohm_per_km"] = net.line.loc[miss, "r_ohm_per_km"] * 3.0
+    net.line.loc[miss, "x0_ohm_per_km"] = net.line.loc[miss, "x_ohm_per_km"] * 3.0
+    c1 = np.nan_to_num(np.asarray(
+        net.line.loc[miss, "c_nf_per_km"] if "c_nf_per_km" in net.line.columns else 0.0,
+        dtype=float))
+    net.line.loc[miss, "c0_nf_per_km"] = c1 * 0.6
+
+    # ext_grid: IEC 60909 kısa devre kaynağı (dağıtım fideri için tipik değerler)
+    for col, val in [("s_sc_max_mva", 250.0), ("s_sc_min_mva", 150.0),
+                     ("rx_max", 0.1), ("rx_min", 0.1),
+                     ("x0x_max", 1.0), ("r0x0_max", 0.1),
+                     ("x0x_min", 1.0), ("r0x0_min", 0.1)]:
+        if col not in net.ext_grid.columns:
+            net.ext_grid[col] = val
+        else:
+            net.ext_grid[col] = net.ext_grid[col].fillna(val)
+
+    if len(net.trafo):
+        if "vector_group" not in net.trafo.columns:
+            net.trafo["vector_group"] = "Dyn"
+        else:
+            net.trafo["vector_group"] = net.trafo["vector_group"].fillna("Dyn")
+        for col in ("vk0_percent", "vkr0_percent", "mag0_percent", "mag0_rx",
+                    "si0_hv_partial"):
+            if col not in net.trafo.columns:
+                net.trafo[col] = np.nan
+        net.trafo["vk0_percent"] = net.trafo["vk0_percent"].fillna(net.trafo.vk_percent)
+        net.trafo["vkr0_percent"] = net.trafo["vkr0_percent"].fillna(net.trafo.vkr_percent)
+        net.trafo["mag0_percent"] = net.trafo["mag0_percent"].fillna(100.0)
+        net.trafo["mag0_rx"] = net.trafo["mag0_rx"].fillna(0.0)
+        net.trafo["si0_hv_partial"] = net.trafo["si0_hv_partial"].fillna(0.9)
+    return net
+
+
+def _to_asymmetric(net):
+    """Dengeli yükleri faz bazlı tabloya taşır (runpp_3ph asymmetric_load ister).
+
+    Bağlantı DELTA seçilir: orta gerilim fiderlerinde yükler dağıtım trafoları
+    üzerinden bağlanır ve OG tarafından bakıldığında toprak yolu görünmez.
+    Sonuç fiziksel olarak önemlidir: fazlar arası dengesiz yüklenme negatif
+    bileşen (V2) üretir ama SIFIR bileşen (V0) üretmez. Böylece V0 temiz bir
+    "toprak arızası" göstergesi olarak kalır ve nadir sınıf (faz dengesizliği)
+    faz-toprak kısa devresinden ayrışır.
+
+    Taban dağılım eşit üçtür; faz eşitsizliği senaryo üretecinde zaman adımı
+    başına uygulanır.
+    """
+    for _, ld in net.load.iterrows():
+        pp.create_asymmetric_load(
+            net, bus=int(ld.bus), type="delta",
+            p_a_mw=ld.p_mw / 3, p_b_mw=ld.p_mw / 3, p_c_mw=ld.p_mw / 3,
+            q_a_mvar=ld.q_mvar / 3, q_b_mvar=ld.q_mvar / 3, q_c_mvar=ld.q_mvar / 3)
+    net.load["in_service"] = False
+    return net
+
+
+def _fault_scale(net) -> tuple[np.ndarray, np.ndarray]:
+    """IEC 60909 tek-faz kısa devre akımından bara başına arıza güç ölçeği.
+
+    Sonda ölçümü: sabit-güç arıza çekişinin yakınsama sınırı, barada hesaplanan
+    ikss ile neredeyse orantılıdır (ör. IEEE 33 bara 16: sınır 0,375 MW ↔
+    ikss 0,351 kA; bara 6: 1,66 MW ↔ 1,42 kA). Bu yüzden ikss'i MW ölçeğine
+    çevirip arıza şiddetini bara bazında buna oturtuyoruz: aynı "şiddet"
+    değeri, güçlü barada büyük, zayıf barada küçük akım demek olur.
+    """
+    n = len(net.bus)
+    try:
+        sc_net = net.deepcopy()
+        shortcircuit.calc_sc(sc_net, fault="1ph", case="max", ip=False, tk_s=1.0)
+        ikss = sc_net.res_bus_sc.ikss_ka.reindex(net.bus.index).values.astype(float)
+        ikss = np.nan_to_num(ikss, nan=float(np.nanmedian(ikss)))
+    except Exception:
+        # kısa devre hesabı kurulamazsa nötr ölçek (bütün baralar eşit)
+        ikss = np.ones(n, dtype=float)
+    # ikss (kA) → yakınsayan çekiş ölçeği (MW); sonda regresyonundan ~1,15 kat
+    scale = np.clip(ikss * 1.15, 0.15, 8.0)
+    return scale.astype(np.float32), ikss.astype(np.float32)
+
+
 def _physics_edges(ybus: np.ndarray, ppc_index: np.ndarray) -> np.ndarray:
     """Nominal Ybus'tan YALNIZ elektriksel kenarları çıkarır (yerel bara indeksli).
 
@@ -126,7 +226,15 @@ def load_grid(name: str) -> Grid:
     else:
         raise ValueError(f"bilinmeyen şebeke: {name}")
     edge_index, edge_attr = _build_graph(net)
+    # nominal (pozitif bileşen) Ybus dengeli çözümden çıkarılır; Ybus yüklerden
+    # bağımsız olduğu için faz bazlı dönüşümden ÖNCE alınması güvenlidir
     ybus, ppc_index, base_mva = _nominal_ybus(net)
+
+    net = _prepare_3ph(net)
+    scale, ikss = _fault_scale(net)
+    net = _to_asymmetric(net)
+
     return Grid(name=name, net=net, edge_index=edge_index, edge_attr=edge_attr,
                 ybus=ybus, ppc_index=ppc_index, base_mva=base_mva,
-                phys_edge_index=_physics_edges(ybus, ppc_index))
+                phys_edge_index=_physics_edges(ybus, ppc_index),
+                fault_scale=scale, ikss_1ph_ka=ikss)

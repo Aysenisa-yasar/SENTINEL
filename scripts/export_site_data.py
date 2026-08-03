@@ -53,13 +53,13 @@ def main():
     scen = blob["scen"]
     # şema koruması: maskesiz (özellik öncesi) önbellek + 7 kanallı model
     # karışımı sessizce tam-kapsama "gerçek tahmin" üretirdi — reddet
-    if blob.get("schema", 1) < 2 or any(
+    if blob.get("schema", 1) < 3 or any(
             getattr(s, "sensor_mask", None) is None
             for split in scen.values() for s in split):
         raise SystemExit(
-            "data/processed.pt eski veri sözleşmesinden (sensör maskesi yok). "
-            "Önce 'python scripts/run_pipeline.py' ile veri+modeli birlikte "
-            "yeniden üretin.")
+            "data/processed.pt eski veri sözleşmesinden (üç fazlı 6 kanal "
+            "bekleniyor). Önce 'python scripts/run_pipeline.py' ile veri+modeli "
+            "birlikte yeniden üretin.")
 
     grids = {"ieee33": load_grid("ieee33"), "cigre_mv": load_grid("cigre_mv")}
     model = TopoFault(ModelConfig())
@@ -113,7 +113,9 @@ def main():
                 "label": CLASS_TR[s.y_type],
                 "severity": round(float(s.severity), 2),
                 "trueBus": int(s.y_bus),
-                "vm": np.round(s.X[:, :, 0], 4).tolist(),
+                "vm": np.round(s.X[:, :, 0], 4).tolist(),        # |V1| pozitif bileşen
+                "v2": np.round(s.X[:, :, 4], 3).tolist(),        # negatif bileşen %
+                "v0": np.round(s.X[:, :, 5], 3).tolist(),        # sıfır bileşen %
                 "res": np.round(samples[i].residual.numpy(), 3).tolist(),
                 "mask": [int(v) for v in s.sensor_mask],
                 "resValid": [int(v) for v in samples[i].res_valid],

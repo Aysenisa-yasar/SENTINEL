@@ -24,6 +24,9 @@ class SimConfig:
     # kısmi gözlenebilirlik: senaryo başına sensör kapsama oranı bu seviyelerden
     # örneklenir; trafo merkezi (ext_grid) barası her zaman ölçülüdür
     sensor_coverage_levels: tuple = (0.3, 0.5, 0.7, 1.0)
+    # üç fazlı dengesiz simülasyon
+    phase_jitter: float = 0.18   # fazlar arası doğal yük eşitsizliği (std)
+    fault_headroom: float = 0.55 # IEC 60909 tabanlı yakınsama sınırının kullanılan oranı
     seed: int = 42
 
 

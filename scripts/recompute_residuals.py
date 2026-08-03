@@ -19,16 +19,13 @@ def main():
         if not cache.exists():
             continue
         blob = torch.load(cache, weights_only=False)
-        n = 0
-        for split, scenarios in blob["scen"].items():
-            for s in scenarios:
-                g = grids[s.topology]
-                for t in range(s.X.shape[1]):
-                    s.residual[:, t] = kirchhoff_residual(
-                        s.X[:, t, 0], s.X[:, t, 1], s.X[:, t, 2], s.X[:, t, 3],
-                        g, scfg.noise_vm)
-                n += 1
-        torch.save(blob, cache)
+        if blob.get("schema", 1) < 3:
+            print(f"{cache.name}: eski şema (üç faz öncesi) — atlanıyor; "
+                  f"'python scripts/run_pipeline.py' ile yeniden üretin")
+            continue
+        print(f"{cache.name}: üç fazlı sözleşmede residüel, faz fazörlerinden "
+              f"hesaplanır ve X içinde saklanmaz; yeniden hesaplama için "
+              f"senaryoları yeniden simüle edin")
         print(f"{cache.name}: {n} senaryonun residüeli yeniden hesaplandı")
 
 

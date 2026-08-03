@@ -1,11 +1,28 @@
-"""Arıza senaryosu simülasyonu.
+"""Arıza senaryosu simülasyonu — ÜÇ FAZLI DENGESİZ.
 
-Her senaryo T adımlık bir zaman penceresidir; her adımda pandapower güç akışı
-çözülür ve düğüm ölçümleri (vm, va, p, q) toplanır. Arıza, pencerenin ortasında
-başlar ve sona kadar sürer. Arıza elemanının çektiği güç ölçümlerden GİZLENİR:
-sensörler arızayı doğrudan görmez, yalnızca etkisini (gerilim çökmesi, akış
-değişimi) görür. Kirchhoff residüeli bu gizli tutarsızlığı ölçümlerden yakalar
-— fizik-bilgili öğrenmenin temel sinyali budur.
+Her senaryo T adımlık bir zaman penceresidir; her adımda pandapower'ın üç fazlı
+dengesiz güç akışı (runpp_3ph) çözülür. Arıza, pencerenin ortasında başlar ve
+sona kadar sürer. Arıza elemanının çektiği güç ölçümlerden GİZLENİR: sensörler
+arızayı doğrudan görmez, yalnızca etkisini görür.
+
+Arıza sınıfları artık FİZİKSEL OLARAK AYRIŞIR (vekil salınım değil):
+
+    sınıf              |V1| çöküşü | negatif bileşen V2 | sıfır bileşen V0
+    -------------------|------------|--------------------|------------------
+    sağlıklı           |     -      |  ~doğal (%0,2)     |      ~0
+    kısa devre (faz-   |   büyük    |     büyük          |    BÜYÜK
+      toprak)          |            |                    |
+    hat kopması        |   uçta     |     orta           |     orta
+    aşırı yük          |   orta     |      ~0            |      ~0
+    faz dengesizliği   |    ~0      |     büyük          |     ~0  ← ayırt edici
+
+Toplamı sıfır olan faz kaydırması (bir faz artar, diğer ikisi düşer) toprak
+yolu içermediği için V0 üretmez; faz-toprak kısa devresi ise hem V2 hem V0
+üretir. Nadir sınıfın (faz dengesizliği) ayırt edilebilirliği bu gerçek fizik
+imzasından gelir — H1 hipotezinin dayanağı budur.
+
+Kirchhoff residüeli POZİTİF BİLEŞENDE hesaplanır ve dengeli durumda önceki
+(tek fazlı) tanıma birebir indirgenir.
 """
 import copy
 from dataclasses import dataclass, field
@@ -16,12 +33,21 @@ import pandapower as pp
 from ..config import SimConfig
 from .networks import Grid
 
-CHANNELS = ["vm_pu", "va_degree", "p_mw", "q_mvar"]
+CHANNELS = ["vm1_pu", "va1_degree", "p_mw", "q_mvar", "v2_ratio_pct", "v0_ratio_pct"]
+N_CHANNELS = len(CHANNELS)
+A = np.exp(2j * np.pi / 3)   # 120° operatörü
+
+
+def sequence_transform(xa, xb, xc):
+    """Faz büyüklüklerinden simetrikli bileşenler (Fortescue): sıfır, pozitif, negatif."""
+    return ((xa + xb + xc) / 3,
+            (xa + A * xb + A * A * xc) / 3,
+            (xa + A * A * xb + A * xc) / 3)
 
 
 @dataclass
 class Scenario:
-    X: np.ndarray          # [N, T, 4] gürültülü TAM ölçümler (maske veri katmanında uygulanır)
+    X: np.ndarray          # [N, T, 6] gürültülü TAM ölçümler (maske veri katmanında uygulanır)
     residual: np.ndarray   # [N, T]  Kirchhoff/güç akışı residüeli (pu)
     y_type: int            # 0=sağlıklı .. 4=faz dengesizliği
     y_bus: int             # arıza düğümü (yerel indeks), sağlıklıysa -1
@@ -46,24 +72,43 @@ def sample_sensor_mask(net, coverage: float, rng) -> np.ndarray:
     return mask
 
 
-def kirchhoff_residual(vm: np.ndarray, va_deg: np.ndarray, p_mw: np.ndarray,
-                       q_mvar: np.ndarray, grid: Grid,
+def kirchhoff_residual(vph: np.ndarray, sph: np.ndarray, grid: Grid,
                        noise_vm: float = 0.0005) -> np.ndarray:
-    """Gürültülü ölçümlerden düğüm başına güç akışı residüeli (SNR-normalize).
+    """Pozitif bileşende düğüm başına güç akışı residüeli (SNR-normalize).
 
-    r_i = | V_i (Y V)_i* - S_i^meas |  — sağlıklı ve gözlemlenen sistemde ~gürültü
-    seviyesinde kalır; gizli arıza enjeksiyonu veya topoloji değişimi (hat
-    kopması) residüeli arıza düğümünde büyütür. Ham residüel, ölçüm gürültüsünün
-    admitansla (|Y_ii|·σ_vm) büyümesine açıktır; bu yüzden düğüm başına beklenen
-    gürültü seviyesine bölerek boyutsuz bir SNR skoruna çevrilir.
+    vph: [3, N] karmaşık faz gerilimleri (pu)
+    sph: [3, N] karmaşık faz güçleri (MW + jMVAr, TÜKETİM işaretli — res_bus_3ph
+         nasıl veriyorsa)
+
+    Ölçülen faz gerilim ve güçlerinden faz akımları, oradan Fortescue ile
+    pozitif bileşen akımı I1 çıkarılır; ağın söylediği akım Y·V1 ile ölçümün
+    söylediği I1 karşılaştırılır:
+
+        r_i = | V1_i (Y V1)_i* − V1_i I1_i* |
+
+    Dengeli durumda bu ifade önceki tek fazlı tanıma BİREBİR indirgenir
+    (bkz. tests/test_3ph.py). Gizli arıza enjeksiyonu veya topoloji değişimi
+    residüeli arıza düğümünde büyütür. Ham residüel ölçüm gürültüsünün
+    admitansla (|Y_ii|·σ_vm) büyümesine açıktır; düğüm başına beklenen gürültü
+    seviyesine bölerek boyutsuz bir SNR skoruna çevrilir.
     """
+    # faz akımları: I = conj(S_enjekte / V); 3 çarpanı üç fazlı pu tabanı içindir
+    with np.errstate(divide="ignore", invalid="ignore"):
+        iph = np.conj(3.0 * (-sph) / grid.base_mva / vph)
+    iph = np.nan_to_num(iph, nan=0.0, posinf=0.0, neginf=0.0)
+
+    _, i1, _ = sequence_transform(iph[0], iph[1], iph[2])
+    _, v1, _ = sequence_transform(vph[0], vph[1], vph[2])
+
     idx = grid.ppc_index
     V = np.zeros(grid.ybus.shape[0], dtype=complex)
-    V[idx] = vm * np.exp(1j * np.deg2rad(va_deg))
+    V[idx] = v1
+    I_meas = np.zeros_like(V)
+    # birleşik (fused) baralar aynı ppc düğümüne düşer → akımlar toplanır
+    np.add.at(I_meas, idx, i1)
+
     s_calc = V * np.conj(grid.ybus @ V)
-    s_meas = np.zeros_like(V)
-    # birleşik (fused) baralar aynı ppc düğümüne düşer → güçler toplanır
-    np.add.at(s_meas, idx, -(p_mw + 1j * q_mvar) / grid.base_mva)
+    s_meas = V * np.conj(I_meas)
     raw = np.abs(s_calc - s_meas)[idx]
     noise_floor = np.abs(np.diag(grid.ybus))[idx] * noise_vm + 1e-3
     return (raw / noise_floor).astype(np.float32)
@@ -77,19 +122,30 @@ def _base_profile(rng, T: int) -> np.ndarray:
     return np.clip(prof, 0.5, 1.3)
 
 
+PH_P = ["p_a_mw", "p_b_mw", "p_c_mw"]
+PH_Q = ["q_a_mvar", "q_b_mvar", "q_c_mvar"]
+
+
 def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
                       fault_bus: int | None = None) -> Scenario | None:
-    """Tek senaryoyu simüle eder; güç akışı yakınsamazsa None döner."""
+    """Tek senaryoyu üç fazlı dengesiz çözer; yakınsamazsa None döner."""
     net = copy.deepcopy(grid.net)
     T = cfg.T
     bus_pos = {b: i for i, b in enumerate(net.bus.index)}
     n = len(net.bus)
 
-    base_p = net.load.p_mw.values.copy()
-    base_q = net.load.q_mvar.values.copy()
-    mean_load = max(float(np.mean(base_p)), 1e-3)
+    al = net.asymmetric_load
+    n_load = len(al)
+    base_p = al[PH_P].values.astype(float).copy()      # [L, 3]
+    base_q = al[PH_Q].values.astype(float).copy()
+    load_rows = list(al.index)
+
     profile = _base_profile(rng, T)
-    jitter = rng.normal(1.0, 0.02, size=(T, len(net.load)))
+    jitter = rng.normal(1.0, 0.02, size=(T, n_load))
+    # doğal faz eşitsizliği: gerçek fiderlerde fazlara eşit yük düşmez
+    w = 1.0 + rng.normal(0, cfg.phase_jitter, size=(n_load, 3))
+    w = np.clip(w, 0.4, 1.6)
+    w = w / w.sum(axis=1, keepdims=True) * 3.0          # ortalaması 1 kalsın
 
     t_f = int(rng.integers(*cfg.fault_onset_range)) if fault_type != 0 else T + 1
     severity = float(rng.uniform(0.5, 2.5)) if fault_type != 0 else 0.0
@@ -99,8 +155,9 @@ def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
     sensor_mask = sample_sensor_mask(net, coverage, rng)
 
     # arıza elemanı / hattı hazırlığı
-    fault_load_idx = None
+    fault_idx = None
     outage_line = None
+    fault_phase = int(rng.integers(0, 3))               # etkilenen faz (A/B/C)
     if fault_type != 0:
         candidates = grid.candidate_fault_buses()
         if fault_type == 2:  # hat kopması: radyalite kırılmasın diye uç hatları tercih et
@@ -113,69 +170,113 @@ def simulate_scenario(grid: Grid, fault_type: int, cfg: SimConfig, rng,
             fb = int(net.line.at[outage_line, "to_bus"])
         else:
             fb = int(fault_bus if fault_bus is not None else rng.choice(candidates))
-            fault_load_idx = pp.create_load(net, bus=fb, p_mw=0.0, q_mvar=0.0,
-                                            name="_hidden_fault")
+            # BAĞLANTI TÜRÜ ARIZA FİZİĞİNİ BELİRLER:
+            #   wye (yıldız, topraklı) → toprak yolu var  → V0 üretir (kısa devre)
+            #   delta (üçgen)          → toprak yolu yok  → yalnız V2 (dengesizlik)
+            conn = "delta" if fault_type == 4 else "wye"
+            fault_idx = pp.create_asymmetric_load(
+                net, bus=fb, type=conn, p_a_mw=0.0, p_b_mw=0.0, p_c_mw=0.0,
+                q_a_mvar=0.0, q_b_mvar=0.0, q_c_mvar=0.0, name="_hidden_fault")
         y_bus = bus_pos[fb]
     else:
         y_bus = -1
 
-    X = np.zeros((n, T, 4), dtype=np.float32)
+    # arıza büyüklüğü barada hesaplanan IEC 60909 akımına göre ölçeklenir
+    mag = 0.0
+    if fault_type in (1, 3, 4):
+        scale = float(grid.fault_scale[y_bus]) if grid.fault_scale is not None else 1.0
+        mag = (severity / 2.5) * scale * cfg.fault_headroom
+
+    X = np.zeros((n, T, N_CHANNELS), dtype=np.float32)
     R = np.zeros((n, T), dtype=np.float32)
 
     for t in range(T):
-        net.load.loc[net.load.index[:len(base_p)], "p_mw"] = base_p * profile[t] * jitter[t]
-        net.load.loc[net.load.index[:len(base_q)], "q_mvar"] = base_q * profile[t] * jitter[t]
+        step_p = base_p * w * (profile[t] * jitter[t])[:, None]
+        step_q = base_q * w * (profile[t] * jitter[t])[:, None]
+        for c, col in enumerate(PH_P):
+            al.loc[load_rows, col] = step_p[:, c]
+        for c, col in enumerate(PH_Q):
+            al.loc[load_rows, col] = step_q[:, c]
 
         active = fault_type != 0 and t >= t_f
         if active:
-            if fault_type == 1:      # kısa devre: ani büyük gizli çekiş
-                p_x = severity * 3.0 * mean_load
-                q_x = 0.6 * p_x
-            elif fault_type == 3:    # aşırı yük: rampa
+            fp = np.zeros(3)
+            fq = np.zeros(3)
+            if fault_type == 1:
+                # faz-toprak kısa devresi: tek fazda ağır çekiş → hem V2 hem V0
+                fp[fault_phase] = mag
+                fq[fault_phase] = 0.25 * mag
+            elif fault_type == 3:
+                # aşırı yük: dengeli rampa → yalnız V1 çöker, V2/V0 ~0
                 frac = (t - t_f + 1) / max(T - t_f, 1)
-                p_x = severity * 2.0 * mean_load * frac
-                q_x = 0.4 * p_x
-            elif fault_type == 4:    # faz dengesizliği: salınımlı çekiş
-                osc = 0.5 + 0.5 * np.sin(2 * np.pi * 0.35 * (t - t_f))
-                p_x = severity * 1.5 * mean_load * osc
-                q_x = severity * 0.8 * mean_load * (1 - osc)
-            else:
-                p_x = q_x = 0.0
-            if fault_load_idx is not None:
-                net.load.at[fault_load_idx, "p_mw"] = p_x
-                net.load.at[fault_load_idx, "q_mvar"] = q_x
+                fp[:] = mag * frac / 3.0
+                fq[:] = 0.4 * mag * frac / 3.0
+            elif fault_type == 4:
+                # faz dengesizliği: delta bağlı, toplamı sıfır faz kaydırması →
+                # yalnız V2, toprak yolu olmadığı için V0 üretmez (ayırt edici).
+                # Net güç eklemediğinden yakınsamayı zorlamaz, katsayı yüksek.
+                osc = 0.6 + 0.4 * np.sin(2 * np.pi * 0.35 * (t - t_f))
+                amp = mag * osc * 1.6
+                fp[:] = -amp / 2.0
+                fp[fault_phase] = amp
+                fq[:] = -0.3 * amp / 2.0
+                fq[fault_phase] = 0.3 * amp
+            if fault_idx is not None:
+                for c, col in enumerate(PH_P):
+                    net.asymmetric_load.at[fault_idx, col] = fp[c]
+                for c, col in enumerate(PH_Q):
+                    net.asymmetric_load.at[fault_idx, col] = fq[c]
             if outage_line is not None:
                 net.line.at[outage_line, "in_service"] = False
 
         try:
-            pp.runpp(net, numba=False, max_iteration=30)
+            pp.runpp_3ph(net, max_iteration=30)
         except Exception:
             return None
 
+        r3 = net.res_bus_3ph
         # enerjisiz kalan baralar (hat kopması) NaN döner → sensör 0 okur
-        vm = np.nan_to_num(net.res_bus.vm_pu.values.copy(), nan=0.0)
-        va = np.nan_to_num(net.res_bus.va_degree.values.copy(), nan=0.0)
-        p = np.nan_to_num(net.res_bus.p_mw.values.copy(), nan=0.0)
-        q = np.nan_to_num(net.res_bus.q_mvar.values.copy(), nan=0.0)
+        vm = np.nan_to_num(r3[["vm_a_pu", "vm_b_pu", "vm_c_pu"]].values.T, nan=0.0)
+        va = np.nan_to_num(r3[["va_a_degree", "va_b_degree", "va_c_degree"]].values.T, nan=0.0)
+        p = np.nan_to_num(r3[PH_P].values.T, nan=0.0)          # [3, N]
+        q = np.nan_to_num(r3[PH_Q].values.T, nan=0.0)
 
         # sensörler gizli arıza elemanını görmez → ölçümden düş
-        if fault_load_idx is not None and active:
-            fb_row = bus_pos[int(net.load.at[fault_load_idx, "bus"])]
-            p[fb_row] -= float(net.res_load.at[fault_load_idx, "p_mw"])
-            q[fb_row] -= float(net.res_load.at[fault_load_idx, "q_mvar"])
+        if fault_idx is not None and active:
+            fb_row = bus_pos[int(net.asymmetric_load.at[fault_idx, "bus"])]
+            res = net.res_asymmetric_load_3ph
+            for c, (pc, qc) in enumerate(zip(PH_P, PH_Q)):
+                p[c, fb_row] -= float(res.at[fault_idx, pc])
+                q[c, fb_row] -= float(res.at[fault_idx, qc])
 
-        # ölçüm gürültüsü
-        vm_n = vm + rng.normal(0, cfg.noise_vm, n)
-        va_n = va + rng.normal(0, cfg.noise_va, n)
-        p_n = p * (1 + rng.normal(0, cfg.noise_pq, n))
-        q_n = q * (1 + rng.normal(0, cfg.noise_pq, n))
+        # ölçüm gürültüsü (faz bazında — sensörler fazları ayrı ölçer)
+        vm_n = vm + rng.normal(0, cfg.noise_vm, (3, n))
+        va_n = va + rng.normal(0, cfg.noise_va, (3, n))
+        p_n = p * (1 + rng.normal(0, cfg.noise_pq, (3, n)))
+        q_n = q * (1 + rng.normal(0, cfg.noise_pq, (3, n)))
 
-        X[:, t, 0], X[:, t, 1], X[:, t, 2], X[:, t, 3] = vm_n, va_n, p_n, q_n
-        R[:, t] = kirchhoff_residual(vm_n, va_n, p_n, q_n, grid, cfg.noise_vm)
+        vph = vm_n * np.exp(1j * np.deg2rad(va_n))
+        sph = p_n + 1j * q_n
+        v0, v1, v2 = sequence_transform(vph[0], vph[1], vph[2])
+
+        # enerjisiz barada (hat kopması) oran tanımsızdır: sensör üç fazda da
+        # sıfır volt okur. Oranı patlatmak yerine 0 veriyoruz — arızayı zaten
+        # |V1|≈0 kanalı gösterir; aksi hâlde sahte %100 dengesizlik imzası
+        # doğar ve hat kopması fizikten değil artefakttan tanınırdı.
+        live = np.abs(v1) > 0.05
+        denom = np.maximum(np.abs(v1), 1e-6)
+        X[:, t, 0] = np.abs(v1)
+        X[:, t, 1] = np.rad2deg(np.angle(v1))
+        X[:, t, 2] = p_n.sum(axis=0)
+        X[:, t, 3] = q_n.sum(axis=0)
+        X[:, t, 4] = np.where(live, np.clip(np.abs(v2) / denom * 100.0, 0, 100), 0.0)
+        X[:, t, 5] = np.where(live, np.clip(np.abs(v0) / denom * 100.0, 0, 100), 0.0)
+        R[:, t] = kirchhoff_residual(vph, sph, grid, cfg.noise_vm)
 
     return Scenario(X=X, residual=R, y_type=fault_type, y_bus=y_bus,
                     severity=severity, topology=grid.name, sensor_mask=sensor_mask,
-                    provenance={"source": "real_sim", "coverage": coverage})
+                    provenance={"source": "real_sim", "coverage": coverage,
+                                "fault_phase": "ABC"[fault_phase] if fault_type else None})
 
 
 def generate_split(grid: Grid, n_scenarios: int, class_weights, cfg: SimConfig,

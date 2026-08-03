@@ -26,6 +26,22 @@ Staj projesi · 27 Temmuz – 4 Eylül 2026.
 - Eğitim topolojisi: **IEEE 33-bus** · Görülmemiş (inductive) test: **CIGRE MV**
 - Arıza sınıfları: sağlıklı, kısa devre, hat kopması, aşırı yük,
   **faz dengesizliği (nadir sınıf)**
+- **Üç fazlı dengesiz simülasyon** (`runpp_3ph`): sınıflar vekil sinyallerle
+  değil, gerçek simetrikli bileşen imzalarıyla ayrışır. Ölçüm kanalları:
+  `|V1|, ∠V1, P, Q, V2/V1, V0/V1`. Arıza şiddeti **IEC 60909** tek-faz kısa
+  devre akımıyla bara bazında ölçeklenir.
+
+  | sınıf | V2/V1 | V0/V1 | \|V1\| |
+  |---|---|---|---|
+  | sağlıklı | %0,06 | %0,03 | 1,000 |
+  | kısa devre (faz-toprak, yıldız) | %2,2 | **%6,2** | 0,947 |
+  | hat kopması | — | — | **0,000** |
+  | aşırı yük | %0,2 | %0,04 | **0,942** |
+  | faz dengesizliği (delta) | **%3,2** | %0,03 | 0,961 |
+
+  Faz dengesizliği delta bağlıdır (toprak yolu yok → V0 üretmez); faz-toprak
+  kısa devresi yıldız bağlıdır (V0 üretir). Nadir sınıfın ayırt edilebilirliği
+  bu gerçek fizik farkından gelir. Doğrulama: `python tests/test_3ph.py`
 - Sensörler arıza elemanını görmez; model arızayı yalnızca yayılan etkisinden
   (gerilim çökmesi, akış değişimi) ve SNR-normalize Kirchhoff residüelinden bulur.
 - **Kısmi gözlenebilirlik:** senaryo başına sensör kapsaması %30/%50/%70/%100
@@ -52,6 +68,7 @@ KPI: görülmemiş topolojide arıza yeri doğruluğu **≥ %80**.
 
 ```bash
 pip install -r requirements.txt
+python tests/test_3ph.py                  # fizik doğrulamaları
 python scripts/run_pipeline.py            # tam koşu
 python scripts/run_pipeline.py --quick    # hızlı duman testi
 python scripts/run_pipeline.py --reuse-data   # simülasyon önbelleğini kullan

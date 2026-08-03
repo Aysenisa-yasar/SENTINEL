@@ -1,7 +1,7 @@
 """TopoFault — fizik-bilgili uzay-zamansal graf sinir ağı.
 
 Mimari (rapor §5.2):
-    1. Zamansal kodlayıcı: her düğümün [T, 4] ölçüm penceresi GRU ile özetlenir
+    1. Zamansal kodlayıcı: her düğümün [T, C] ölçüm penceresi GRU ile özetlenir
        (ablasyonda kapatılırsa zaman ortalaması + MLP kullanılır).
     2. Uzamsal katmanlar: GATv2 (kenar öznitelikli dikkat) mesaj geçişi —
        arızanın komşulara yayılan etkisi düğümler arası ilişkiyle çözülür.
@@ -24,9 +24,9 @@ class TopoFault(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.cfg = cfg
-        # kanallar: 4 ölçüm + sensör maskesi (+ residüel ve residüel-geçerlilik,
-        # fizik gömme açıksa) — kısmi gözlenebilirlikte model neyin ölçülmediğini bilir
-        in_ch = 5 + 2 * int(cfg.use_residual_input)
+        # kanallar: 6 ölçüm (|V1|, ∠V1, P, Q, V2/V1, V0/V1) + sensör maskesi
+        # (+ residüel ve residüel-geçerlilik, fizik gömme açıksa)
+        in_ch = 7 + 2 * int(cfg.use_residual_input)
         h = cfg.hidden
         if cfg.temporal:
             self.encoder = nn.GRU(in_ch, h, batch_first=True)

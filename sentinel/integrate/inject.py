@@ -28,7 +28,7 @@ def inject(base: Data, signal: torch.Tensor, fault_bus: int, y_type: int,
            severity: float, quality: float, one_hop, two_hop) -> Data:
     """Sağlıklı temel örneğe sentetik arıza sinyali enjekte eder."""
     x = base.x.clone()
-    delta = signal - x[fault_bus]                       # [T, 4]
+    delta = signal - x[fault_bus]                       # [T, C]
     x[fault_bus] = signal
     for nb in one_hop[fault_bus]:
         x[nb] = x[nb] + 0.35 * delta

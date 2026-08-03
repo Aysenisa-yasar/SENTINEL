@@ -1,7 +1,8 @@
 """Veri sözleşmesi ve graf veri seti (rapor §5.3).
 
 Veri sözleşmesi — iki modül bu formatta buluşur:
-    Düğüm öznitelikleri : [N, T, 4] zaman serisi (vm, va, p, q) — z-skorlu
+    Düğüm öznitelikleri : [N, T, 6] zaman serisi — z-skorlu
+                          (|V1|, ∠V1, P, Q, V2/V1 %, V0/V1 %)
     Kenar öznitelikleri : [E, 4] (r_ohm, x_ohm, uzunluk, trafo_mu)
     Etiketler           : y_type (arıza türü), y_bus (yer), severity (şiddet)
     Köken (provenance)  : gerçek/sentetik bayrağı, üretim parametresi, kalite skoru
@@ -22,7 +23,7 @@ from ..sim.scenarios import Scenario
 
 @dataclass
 class NetworkStats:
-    """Şebeke başına sağlıklı-durum kanal istatistikleri [N, 4]."""
+    """Şebeke başına sağlıklı-durum kanal istatistikleri [N, C]."""
     mean: np.ndarray
     std: np.ndarray
     res_mean: float
@@ -33,9 +34,9 @@ def healthy_stats(scenarios: list[Scenario]) -> NetworkStats:
     healthy = [s for s in scenarios if s.y_type == 0]
     if not healthy:  # sağlıklı örnek yoksa arıza öncesi pencereleri kullan
         healthy = scenarios
-    Xs = np.stack([s.X for s in healthy])          # [S, N, T, 4]
+    Xs = np.stack([s.X for s in healthy])          # [S, N, T, C]
     Rs = np.stack([s.residual for s in healthy])
-    mean = Xs.mean(axis=(0, 2))                    # [N, 4]
+    mean = Xs.mean(axis=(0, 2))                    # [N, C]
     std = Xs.std(axis=(0, 2)) + 1e-6
     return NetworkStats(mean=mean, std=std,
                         res_mean=float(Rs.mean()), res_std=float(Rs.std() + 1e-9))
@@ -60,7 +61,7 @@ def to_graph_sample(sc: Scenario, grid: Grid, stats: NetworkStats) -> Data:
     Rz = Rz * res_valid[:, None]
     ea = grid.edge_attr / (grid.edge_attr.std(axis=0) + 1e-6)  # şebeke içi ölçekleme
     d = Data(
-        x=torch.tensor(Xz, dtype=torch.float32),               # [N, T, 4]
+        x=torch.tensor(Xz, dtype=torch.float32),               # [N, T, C]
         edge_index=torch.tensor(grid.edge_index),
         edge_attr=torch.tensor(ea, dtype=torch.float32),
         residual=torch.tensor(Rz, dtype=torch.float32),        # [N, T]

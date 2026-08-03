@@ -71,7 +71,7 @@ def main():
     grid33 = load_grid("ieee33")
     grid_mv = load_grid("cigre_mv")
 
-    CACHE_SCHEMA = 2  # 2: sensor_mask + provenance.coverage taşıyan senaryolar
+    CACHE_SCHEMA = 3  # 3: üç fazlı dengesiz (6 kanal), 2: sensör maskeli tek faz
     cache = DATA_DIR / ("processed_quick.pt" if args.quick else "processed.pt")
     scen = None
     if args.reuse_data and cache.exists():
