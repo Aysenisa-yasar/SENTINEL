@@ -118,7 +118,4 @@ web/           React tanıtım sitesi (Vite + TS + Tailwind) — bkz. web/README
 docs/          veri seti uygunluk matrisi
 ```
 
-## Ekip
 
-Ayşenisa Yaşar (ML/entegrasyon) · Beyza Sağ (veri tabanı) ·
-Yunus Emre Yazıcıoğlu (frontend/görselleştirme) · Barış Taşkeser (LED demo)
