@@ -49,11 +49,25 @@ def total_loss(out: dict, batch: dict, mcfg: ModelConfig) -> torch.Tensor:
 
 
 def iterate_batches(samples, batch_size, rng=None):
-    idx = np.arange(len(samples))
+    """Örnekleri topolojiye göre gruplayıp batch üretir (collate tek topoloji
+    ister). Tek-topoloji listede sıra ve davranış eskisiyle birebir aynıdır;
+    karışık listede rng verilmese bile batch'ler topoloji gruplarına ayrılır
+    (predict/evaluate hizası için karışık listeyi sıralı tüketme varsayımına
+    dayanma — değerlendirme setleri tek topolojidir)."""
+    groups: dict = {}
+    for j, s in enumerate(samples):
+        groups.setdefault(s.topology, []).append(j)
+    batches = []
+    for idx_list in groups.values():
+        idx = np.array(idx_list)
+        if rng is not None:
+            rng.shuffle(idx)
+        for i in range(0, len(idx), batch_size):
+            batches.append(idx[i:i + batch_size])
     if rng is not None:
-        rng.shuffle(idx)
-    for i in range(0, len(idx), batch_size):
-        yield collate([samples[j] for j in idx[i:i + batch_size]])
+        rng.shuffle(batches)
+    for b in batches:
+        yield collate([samples[j] for j in b])
 
 
 def train_model(train_set, val_set, mcfg: ModelConfig, tcfg: TrainConfig,

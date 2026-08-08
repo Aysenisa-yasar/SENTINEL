@@ -35,6 +35,7 @@ from sentinel.integrate.inject import hop_neighbors, inject
 from sentinel.integrate.loop import generation_quota
 from sentinel.sim.networks import load_grid
 from sentinel.sim.scenarios import generate_split, silence_solver_noise
+from sentinel.sim.sensors import remask
 
 silence_solver_noise()   # üç fazlı çözümde uyarı üretimi 3 kat yavaşlatıyor
 from sentinel.topofault.train import predict, predict_with_uncertainty
@@ -55,7 +56,15 @@ def main():
     ap.add_argument("--quick", action="store_true", help="küçük duman testi")
     ap.add_argument("--reuse-data", action="store_true",
                     help="data/processed.pt varsa simülasyonu atla")
+    ap.add_argument("--variants", default="",
+                    help="eğitime eklenecek sentetik trafolu fiderler "
+                         "(ör. synth_t1,...,synth_t6) — inductive genelleme için")
+    ap.add_argument("--sensor-strategy", default="random",
+                    choices=("random", "clustered", "greedy", "mixed"),
+                    help="sensör yerleşimi; değerlendirmede saha gerçeği "
+                         "(planlı=clustered) uygulanır")
     args = ap.parse_args()
+    variants = tuple(v.strip() for v in args.variants.split(",") if v.strip())
 
     scfg, mcfg, tcfg, vcfg = SimConfig(), ModelConfig(), TrainConfig(), VAEConfig()
     if args.quick:
@@ -106,12 +115,67 @@ def main():
         counts = np.bincount([s.y_type for s in v], minlength=5)
         log(f"  {k}: {len(v)} senaryo, sınıf dağılımı {counts.tolist()}")
 
+    # ---------------- 1b. Sensör yerleşimi ve topoloji çeşitliliği ----------
+    # Ölçüldü (outputs/exp_sensors.json): sensörler rastgele serpildiğinde
+    # Kirchhoff residüeli %50 kapsamada düğümlerin yalnız %16'sında
+    # hesaplanabiliyor; bitişik (planlı) yerleşimde %38'inde. Fizik bilgisi
+    # ancak ölçüm komşuluğu bütünse devreye girer. Saha pratiği de böyledir:
+    # işletmeci ölçüm noktalarını fider fider devreye alır.
+    eval_strategy = "clustered" if args.sensor_strategy == "mixed" \
+        else args.sensor_strategy
+    if args.sensor_strategy != "random":
+        log(f"Sensör yerleşimi uygulanıyor — eğitim: {args.sensor_strategy}, "
+            f"değerlendirme: {eval_strategy}")
+        remask(scen["train"], grid33, args.sensor_strategy, seed=11)
+        remask(scen["val"], grid33, args.sensor_strategy, seed=11)
+        remask(scen["test"], grid33, eval_strategy, seed=11)
+        remask(scen["unseen"], grid_mv, eval_strategy, seed=11)
+
+    vscen, vgrids = {}, {}
+    if variants:
+        vcache = DATA_DIR / f"exp_scen_{'-'.join(variants)}.pt"
+        if vcache.exists():
+            vscen = torch.load(vcache, weights_only=False)["scen"]
+            log(f"Varyant fider önbelleği: {vcache.name}")
+        else:
+            log(f"Varyant fiderler simüle ediliyor ({len(variants)} şebeke)…")
+            for k, name in enumerate(variants):
+                g = load_grid(name)
+                ts = time.time()
+                vscen[name + "_train"] = generate_split(
+                    g, 180, scfg.train_class_weights, scfg, seed=scfg.seed + 100 + k)
+                vscen[name + "_val"] = generate_split(
+                    g, 40, scfg.eval_class_weights, scfg, seed=scfg.seed + 200 + k)
+                log(f"  {name}: {len(vscen[name+'_train'])}+"
+                    f"{len(vscen[name+'_val'])} senaryo ({time.time()-ts:.0f} sn)")
+            torch.save({"scen": vscen}, vcache)
+        for name in variants:
+            vgrids[name] = load_grid(name)
+            if args.sensor_strategy != "random":
+                remask(vscen[name + "_train"], vgrids[name],
+                       args.sensor_strategy, seed=11)
+                remask(vscen[name + "_val"], vgrids[name],
+                       args.sensor_strategy, seed=11)
+
     # ---------------- 2. Graf veri seti (veri sözleşmesi) ----------------
     train_set, stats33 = build_dataset(scen["train"], grid33)
     val_set, _ = build_dataset(scen["val"], grid33, stats33)
     test_set, _ = build_dataset(scen["test"], grid33, stats33)
     unseen_set, _ = build_dataset(scen["unseen"], grid_mv)  # kendi sağlıklı normali
     eval_sets = {"test": test_set, "unseen": unseen_set}
+
+    # Varyant fiderler eğitim/doğrulama setinin SONUNA eklenir: train_set[0]
+    # IEEE 33 kalmalı (enjeksiyon hattı onun edge_index'ini kullanır).
+    n_base_train = len(train_set)
+    for name in variants:
+        g = vgrids[name]
+        vtr, vst = build_dataset(vscen[name + "_train"], g)
+        vvl, _ = build_dataset(vscen[name + "_val"], g, vst)
+        train_set += vtr
+        val_set += vvl
+    if variants:
+        log(f"Eğitim seti: {n_base_train} IEEE33 + "
+            f"{len(train_set)-n_base_train} varyant = {len(train_set)} örnek")
 
     # ---------------- 3. Ablasyon merdiveni (gerçek veriyle) ----------------
     ablation = {}
@@ -131,7 +195,11 @@ def main():
 
     # ---------------- 4. Kapalı döngü: geri besleme → FaultVerse ----------------
     log("Kapalı döngü: doğrulama F1'inden üretim kotası çıkarılıyor…")
-    val_metrics = evaluate(predict(model_phys, val_set), val_set)
+    # Kota, ana şebekedeki (IEEE 33) sınıf başarısından çıkarılır: predict/evaluate
+    # tek topoloji varsayar (loc_probs boyutu düğüm sayısına bağlıdır) ve kapalı
+    # döngünün referansı ana fiderdir.
+    val_base = [s for s in val_set if s.topology == "ieee33"]
+    val_metrics = evaluate(predict(model_phys, val_base), val_base)
     quota = generation_quota(val_metrics["per_class_f1"],
                              total=vcfg.n_generate_per_class * 4)
     log(f"  sınıf kotaları (zayıf sınıfa daha çok): "
@@ -180,7 +248,11 @@ def main():
 
     # ---------------- 5. Enjeksiyon (A→B) ve artırımlı eğitim ----------------
     log("Sentetik sinyaller grafa enjekte ediliyor…")
-    healthy_bases = [s for s in train_set if int(s.y_type) == 0]
+    # Enjeksiyon IEEE 33 topolojisinde yapılır (one_hop/two_hop ve aday baralar
+    # o grafa aittir); varyant fiderlerden taban örnek seçilirse edge_index
+    # uyuşmaz. Bu yüzden taban havuzu yalnızca IEEE 33'ten süzülür.
+    healthy_bases = [s for s in train_set
+                     if int(s.y_type) == 0 and s.topology == "ieee33"]
     one_hop, two_hop = hop_neighbors(train_set[0].edge_index, grid33.n_nodes)
     bus_pos = {b: i for i, b in enumerate(grid33.net.bus.index)}
     candidates = [bus_pos[b] for b in grid33.candidate_fault_buses()]

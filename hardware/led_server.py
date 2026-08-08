@@ -17,6 +17,7 @@ Uç noktalar:
     GET  /health   → durum, LED sayısı, aktif sürücü
     POST /fault    → teşhis sonucunu göster (bkz. scripts/led_bridge.py)
     POST /scan     → tarama animasyonu (ölçüm toplanıyor)
+    POST /reveal   → gerçek düğümü yeşil göster (demo sonuç açılımı)
     POST /clear    → boşta moduna dön
 """
 from __future__ import annotations
@@ -40,6 +41,7 @@ C_SENSOR = (0, 60, 55)
 C_SCAN = (30, 140, 210)
 C_CAND = (150, 70, 0)
 C_FAULT = (200, 12, 8)
+C_TRUE = (8, 190, 58)
 
 
 class LedBackend:
@@ -89,6 +91,8 @@ class LedBackend:
             return "X"          # kırmızı nabız — arıza kaynağı
         if r > 60:
             return "+"          # kehribar — alternatif aday
+        if g > 100 and b < 90:
+            return "T"          # yeşil — gerçek düğüm (truth reveal)
         if b > 90:
             return "*"          # parlak mavi — tarama
         if g > 40:
@@ -140,6 +144,8 @@ class LedState:
                 self._draw_scan(payload, t)
             elif mode == "fault":
                 self._draw_fault(payload, t)
+            elif mode == "reveal":
+                self._draw_reveal(payload, t)
             self.led.show()
             t += 1
             time.sleep(0.08)
@@ -179,6 +185,28 @@ class LedState:
             pulse = 0.45 + 0.55 * (1 + math.cos(t * 0.5)) / 2
             self.led.set(self._led_of(fault), tuple(int(c * pulse) for c in C_FAULT))
 
+    def _draw_reveal(self, payload, t):
+        """Show prediction candidates and reveal labelled truth in green."""
+        probs = payload.get("node_probs") or []
+        top_k = payload.get("top_k") or []
+        predicted = int(payload.get("predicted_node", payload.get("fault_node", -1)))
+        truth = int(payload.get("true_node", -1))
+        n = self._active_count(payload)
+        self._base_layer(payload, n)
+
+        if top_k:
+            ranked = [int(item.get("node", -1)) for item in top_k[:3]]
+        else:
+            ranked = sorted(range(len(probs)), key=lambda i: probs[i], reverse=True)[:3]
+        for node in ranked:
+            if node not in (predicted, truth) and 0 <= node < n:
+                self.led.set(self._led_of(node), C_CAND)
+        if 0 <= predicted < n and predicted != truth:
+            self.led.set(self._led_of(predicted), C_FAULT)
+        if 0 <= truth < n:
+            pulse = 0.7 + 0.3 * (1 + math.cos(t * 0.35)) / 2
+            self.led.set(self._led_of(truth), tuple(int(c * pulse) for c in C_TRUE))
+
 
 class Handler(BaseHTTPRequestHandler):
     state: LedState = None  # type: ignore
@@ -202,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
                 "leds": self.state.led.n,
                 "driver": self.state.led.driver,
                 "mode": self.state.mode,
+                "protocol_schema": 1,
+                "events": ["scan", "prediction", "reveal", "clear"],
             })
         else:
             self._json(404, {"error": "bilinmeyen uç nokta"})
@@ -228,6 +258,15 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/scan":
             self.state.set_mode("scan", payload)
             self._json(200, {"status": "tarama"})
+        elif path == "/reveal":
+            node = payload.get("true_node")
+            if not isinstance(node, int):
+                self._json(400, {"error": "true_node (int) zorunlu"})
+                return
+            self.state.set_mode("reveal", payload)
+            print(f"[olay] gerçek düğüm {node} · "
+                  f"{'İSABET' if payload.get('correct') else 'ISKA'}", flush=True)
+            self._json(200, {"status": "gerçek gösteriliyor", "true_node": node})
         elif path == "/clear":
             self.state.set_mode("idle", payload)
             self._json(200, {"status": "boşta"})

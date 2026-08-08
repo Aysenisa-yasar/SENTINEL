@@ -219,9 +219,87 @@ def _physics_edges(ybus: np.ndarray, ppc_index: np.ndarray) -> np.ndarray:
     return np.array([src, dst], dtype=np.int64)
 
 
+# IEEE 33-bus yeniden konfigürasyonları (çoklu-topoloji eğitimi).
+# Değer: 37 dalın 0-indeksli AÇIK dal kümesi; kalan 32 dal radyal ağacı kurar.
+# Açık dallar hat tablosundan tamamen ÇIKARILIR — böylece varyant, graf yapısı
+# (edge_index) düzeyinde de farklı bir şebekedir; model tek graf şeklini
+# ezberleyemez. Konfigürasyonlar fider yeniden konfigürasyon literatürünün
+# bilinen radyal çözümleridir; radyallik + yakınsama load_grid'de doğrulanır.
+IEEE33_VARIANTS = {
+    # Baran-Wu kayıp minimizasyonu konfigürasyonu: açık dallar {7,9,14,32,37}
+    "ieee33_v1": (6, 8, 13, 31, 36),
+    # Tek halka takası: 9-15 ring anahtarı kapalı, ana fiderde dal 11 açık
+    "ieee33_v2": (32, 10, 34, 35, 36),
+}
+
+
+def _apply_variant(net, name: str):
+    """Varyantın açık dallarını tablodan çıkarır ve radyalliği doğrular."""
+    open_rows = IEEE33_VARIANTS[name]
+    net.line["in_service"] = True
+    net.line = net.line.drop(net.line.index[list(open_rows)])
+    n_line = int(net.line.in_service.sum())
+    if n_line != len(net.bus) - 1:
+        raise ValueError(f"{name}: {n_line} hat / {len(net.bus)} bara — radyal değil")
+    try:
+        pp.runpp(net, numba=False)
+    except Exception as e:
+        raise ValueError(f"{name}: güç akışı yakınsamadı — {e}") from e
+    if net.res_bus.vm_pu.isna().any():
+        raise ValueError(f"{name}: beslenemeyen bara var (NaN gerilim)")
+    return net
+
+
+def _synth_feeder(seed: int):
+    """Trafolu sentetik radyal fider — yapısal çeşitlilik için (deney 2).
+
+    Gerekçe: Görülmemiş test şebekesi (CIGRE MV) transformatör içerir; IEEE 33
+    ve varyantlarında hiç trafo yoktur. Model Dyn sekans davranışını eğitimde
+    hiç görmez. Bu üreteç, CIGRE'nin YAPISAL AİLESİNDEN (kökte HV/MV Dyn trafo
+    + radyal MV gövde) ama CIGRE'nin kendisi olmayan rastgele fiderler kurar —
+    test sızıntısı yok. Parametre aralıkları CIGRE MV / IEEE 33 mertebesinde.
+    Aynı seed her çağrıda aynı şebekeyi üretir (önbellek ve çok-süreç tutarlı).
+    """
+    rng = np.random.default_rng(seed)
+    net = pp.create_empty_network(sn_mva=1.0)
+    n_mv = int(rng.integers(24, 40))
+    b_hv = pp.create_bus(net, vn_kv=110.0, name="hv")
+    pp.create_ext_grid(net, bus=b_hv, vm_pu=1.02)
+    b_root = pp.create_bus(net, vn_kv=20.0, name="mv0")
+    pp.create_transformer(net, hv_bus=b_hv, lv_bus=b_root,
+                          std_type="25 MVA 110/20 kV")
+    # std tip YNd5 taşır; runpp_3ph yalnız YNyn/Dyn/Yzn destekler. CIGRE
+    # ailesiyle ve r2_mask varsayımıyla tutarlı olarak Dyn'e zorlanır.
+    net.trafo["vector_group"] = "Dyn"
+    buses = [b_root]
+    for i in range(1, n_mv):
+        # son eklenenlere yakın ebeveyn seçimi: zincir + dallanma karışımı
+        lo = max(0, len(buses) - 6)
+        parent = buses[int(rng.integers(lo, len(buses)))]
+        b = pp.create_bus(net, vn_kv=20.0, name=f"mv{i}")
+        pp.create_line_from_parameters(
+            net, from_bus=parent, to_bus=b,
+            length_km=float(rng.uniform(0.4, 2.5)),
+            r_ohm_per_km=float(rng.uniform(0.16, 0.45)),
+            x_ohm_per_km=float(rng.uniform(0.10, 0.40)),
+            c_nf_per_km=float(rng.uniform(150.0, 300.0)),
+            max_i_ka=0.4)
+        buses.append(b)
+        if rng.random() < 0.75:
+            pp.create_load(net, bus=b,
+                           p_mw=float(rng.uniform(0.08, 0.5)),
+                           q_mvar=float(rng.uniform(0.02, 0.2)))
+    pp.runpp(net, numba=False)  # yakınsama garantisi erken doğrulanır
+    return net
+
+
 def load_grid(name: str) -> Grid:
     if name == "ieee33":
         net = pn.case33bw()
+    elif name in IEEE33_VARIANTS:
+        net = _apply_variant(pn.case33bw(), name)
+    elif name.startswith("synth_t"):
+        net = _synth_feeder(40 + int(name.rsplit("t", 1)[1]))
     elif name == "cigre_mv":
         net = pn.create_cigre_network_mv(with_der=False)
     else:

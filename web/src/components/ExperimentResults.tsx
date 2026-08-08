@@ -29,8 +29,8 @@ export default function ExperimentResults() {
     <section id="deneyler" className="relative py-24">
       <div className="mx-auto max-w-7xl px-5">
         <SectionHeader
-          tag="Deneyler ve Performans"
-          title="Dört model, tek soru: fizik ve sentetik veri ne katıyor?"
+          tag="06 / Deneyler ve Performans"
+          title="Her katmanın katkısını ayrı ölçen kanıt merdiveni."
           desc="Ablasyon merdiveni; baseline'dan tam SENTINEL'e her katmanın katkısını ayrıştırır."
         />
 

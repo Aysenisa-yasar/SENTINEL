@@ -1,48 +1,37 @@
 import { LogoMark } from "./icons";
 
+const LINKS = [
+  ["#genel-bakis", "Başlangıç"],
+  ["#demo", "Canlı kanıt"],
+  ["#platform", "Platform"],
+  ["#mimari", "Mimari"],
+  ["#deneyler", "Kanıtlar"],
+];
+
 export default function Footer() {
   return (
-    <footer className="border-t border-edge bg-bg2/40">
-      <div className="mx-auto grid max-w-7xl gap-8 px-5 py-12 md:grid-cols-[1.4fr_1fr_1fr]">
-        <div>
-          <div className="flex items-center gap-3">
-            <LogoMark size={26} />
-            <span className="font-['Manrope'] text-base font-bold tracking-[0.3em]">SENTINEL</span>
+    <footer className="footer-modern">
+      <div className="mx-auto max-w-7xl px-5 py-12 lg:px-8">
+        <div className="grid items-end gap-10 border-b border-white/10 pb-10 md:grid-cols-[1fr_auto]">
+          <div>
+            <div className="flex items-center gap-3">
+              <LogoMark size={28} />
+              <span className="font-display text-base font-bold tracking-[0.32em]">SENTINEL</span>
+            </div>
+            <p className="mt-4 max-w-xl text-[13px] leading-6 text-muted">
+              Sentetik destekli, fizik-bilgili şebeke arıza teşhis ve konumlandırma araştırma platformu.
+            </p>
           </div>
-          <p className="mt-3 max-w-sm text-[12.5px] leading-relaxed text-muted">
-            Sentetik Destekli, Fizik-Bilgili Şebeke Arıza Teşhis ve Konumlandırma Platformu.
-            Arayüzdeki metrikler demo verisidir; nihai sonuçlar teknik raporda yayımlanır.
-          </p>
-        </div>
-        <div>
-          <div className="label-caps mb-3">Bölümler</div>
-          <ul className="space-y-1.5 text-[12.5px] text-muted">
-            {[
-              ["#canli-panel", "Canlı Panel"],
-              ["#platform", "FaultVerse"],
-              ["#topofault", "TopoFault"],
-              ["#mimari", "Sistem Mimarisi"],
-              ["#deneyler", "Deneyler"],
-              ["#demo", "Fiziksel Demo"],
-            ].map(([href, label]) => (
-              <li key={href}>
-                <a href={href} className="transition-colors hover:text-sky">{label}</a>
-              </li>
+          <nav aria-label="Alt menü" className="flex flex-wrap gap-x-6 gap-y-3 text-[12px] font-medium text-muted">
+            {LINKS.map(([href, label]) => (
+              <a key={href} href={href} className="transition hover:text-sky">{label}</a>
             ))}
-          </ul>
+          </nav>
         </div>
-        <div>
-          <div className="label-caps mb-3">Teknolojiler</div>
-          <ul className="space-y-1.5 text-[12.5px] text-muted">
-            <li>pandapower · PyTorch Geometric</li>
-            <li>GRU · GATv2 · Conditional VAE</li>
-            <li>Physics-Informed Loss · MC Dropout</li>
-            <li>React · TypeScript · Tailwind CSS</li>
-          </ul>
+        <div className="flex flex-col gap-2 pt-6 text-[10px] uppercase tracking-[0.14em] text-muted/80 sm:flex-row sm:items-center sm:justify-between">
+          <span>© 2026 SENTINEL</span>
+          <span>Physics-informed grid intelligence / Research prototype</span>
         </div>
-      </div>
-      <div className="border-t border-edge/60 py-4 text-center text-[11.5px] text-muted">
-        © 2026 SENTINEL Ekibi — Staj projesi tanıtım sitesi
       </div>
     </footer>
   );

@@ -79,6 +79,7 @@ Yalnızca teşhisi görmek, ağa hiç çıkmamak için: `--dry-run`.
 | GET | `/health` | — | Durum, LED sayısı, aktif sürücü |
 | POST | `/scan` | `{}` | Tarama animasyonu (ölçüm toplanıyor) |
 | POST | `/fault` | teşhis JSON'u | Kaynağı kırmızı yakar, ilk 3 adayı kehribar |
+| POST | `/reveal` | `true_node` içeren demo olayı | Gerçek düğümü yeşil gösterir |
 | POST | `/clear` | `{}` | Boşta moduna döner |
 
 `/fault` gövdesinin şeması `scripts/led_bridge.py` başlığında belgelidir.
@@ -94,6 +95,7 @@ bunu kullanır (`bus` alanı yalnızca insan okuması içindir).
 | Koşan mavi | Ölçüm taraması |
 | Kehribar | Alternatif aday (ilk 3) |
 | Kırmızı nabız | Tahmin edilen arıza kaynağı |
+| Yeşil nabız | Sonuç açılımında gerçek düğüm |
 
 ## LED eşlemesi
 
@@ -101,3 +103,11 @@ bunu kullanır (`bus` alanı yalnızca insan okuması içindir).
 şerit üzerindeki fiziksel LED sırasına çevirir. Maket kablolandıktan sonra
 şeridin geçtiği yol düğüm numaralarıyla aynı sırada olmayacaktır — tabloyu
 o zaman düzenleyin, kodu değiştirmeye gerek yok.
+
+## MATLAB ile eşzamanlı gösterim
+
+`scripts/led_bridge.py --matlab-feed matlab/live_feed.jsonl` kullanıldığında
+aynı TopoFault tahmini hem bu HTTP sunucusuna hem MATLAB JSONL istemcisine
+gönderilir. `prediction` olayı gerçek düğümü taşımaz. Güncellenmiş LED sunucusu
+`/reveal` yeteneğini `/health` yanıtında ilan eder; eski sunucularda köprü bu
+adımı otomatik olarak atlar ve geriye uyumlu `/fault` akışı devam eder.

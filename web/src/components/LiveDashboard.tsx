@@ -10,12 +10,12 @@ export default function LiveDashboard() {
   const [selected, setSelected] = useState<number | null>(null);
 
   return (
-    <section id="canli-panel" className="relative py-24">
+    <section id="canli-panel" className="product-dashboard relative scroll-mt-24 overflow-hidden py-24 md:py-28">
       <div className="mx-auto max-w-[1400px] px-5">
         <SectionHeader
-          tag="Canlı Kontrol Paneli"
-          title="Şebekenin nabzı tek ekranda"
-          desc="SCADA ölçümleri, yapay zekâ teşhisi ve fizik tutarlılık sinyalleri aynı operatör panelinde birleşir. Aşağıdaki değerler demo senaryosuna aittir."
+          tag="02 / Operatör Arayüzü · Simülasyon"
+          title="Şebekenin dijital ikizi, tek komuta yüzeyinde."
+          desc="SCADA ölçümleri, yapay zekâ teşhisi ve fizik tutarlılık sinyalleri aynı operatör görünümünde birleşir. Bu bölüm ürün arayüzü simülasyonudur; doğrulanmış model kaydı üstteki canlı demoda yer alır."
         />
 
         {/* KPI şeridi */}
@@ -26,14 +26,16 @@ export default function LiveDashboard() {
         </Reveal>
 
         {/* 3 sütun */}
-        <Reveal className="grid gap-4 xl:grid-cols-[300px_1fr_330px]">
-          <FaultDetails selected={selected} onClose={() => setSelected(null)} />
+        <Reveal className="grid min-w-0 gap-4 xl:grid-cols-[300px_minmax(0,1fr)_330px]">
+          <div className="min-w-0">
+            <FaultDetails selected={selected} onClose={() => setSelected(null)} />
+          </div>
 
-          <div className="min-h-[480px]">
+          <div className="min-h-[480px] min-w-0">
             <GridTopology selected={selected} onSelect={setSelected} />
           </div>
 
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <TimeSeriesChart />
             <div className="panel p-4">
               <div className="label-caps mb-3">Sensör Durumu</div>
@@ -68,7 +70,7 @@ export default function LiveDashboard() {
             <span className="label-caps">Son Olaylar</span>
             <DemoBadge />
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label="Son arıza olayları tablosu" tabIndex={0}>
             <table className="w-full min-w-[760px] text-left text-[12.5px]">
               <thead>
                 <tr className="border-b border-edge text-[11px] uppercase tracking-wider text-muted">

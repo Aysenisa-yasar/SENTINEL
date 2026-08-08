@@ -79,6 +79,27 @@ kontrolleri), `faultverse_data_card.json` (veri kartı), `figures/*.png`,
 `models/*.pt`. Demo paneli için: `python scripts/build_demo.py` →
 `outputs/demo_panel.html`.
 
+### MATLAB + LED ortak demosu
+
+Python/TopoFault tek tahmin kaynağıdır. Aynı kör tahmin Raspberry Pi LED
+maketine ve isteğe bağlı MATLAB topoloji görünümüne gönderilebilir. MATLAB
+topolojileri Python şebekelerinden üretir; ayrı bir hard-coded graf kullanmaz.
+
+```bash
+python scripts/export_demo_topologies.py
+python scripts/led_bridge.py --dry-run \
+  --matlab-feed matlab/live_feed.jsonl --reset-matlab-feed
+```
+
+MATLAB tarafında:
+
+```matlab
+sentinel_led_demo('live_feed.jsonl', 'live')
+```
+
+Tahmin sırasında top-3 aday gösterilir; gerçek düğüm ayrı `reveal` olayıyla
+sonradan açılır. Ayrıntılar için `matlab/README.md`.
+
 ## Paket yapısı
 
 ```
@@ -92,6 +113,7 @@ sentinel/
 scripts/       run_pipeline.py (uçtan uca), build_demo.py (demo paneli),
                led_bridge.py (teşhis → Raspberry Pi LED köprüsü)
 hardware/      LED sunucusu ve maket bağlantı şeması — bkz. hardware/README.md
+matlab/        IEEE33/CIGRE ortak JSONL akışını gösteren MATLAB demo istemcisi
 web/           React tanıtım sitesi (Vite + TS + Tailwind) — bkz. web/README.md
 docs/          veri seti uygunluk matrisi
 ```

@@ -165,6 +165,7 @@ export default function GridTopology({ selected, onSelect }: Props) {
                   onMouseEnter={() => setHover(n.id)}
                   onMouseLeave={() => setHover(null)}
                 >
+                  <circle cx={p.x} cy={p.y} r="18" fill="transparent" pointerEvents="all" />
                   <circle
                     cx={p.x}
                     cy={p.y}
@@ -243,7 +244,7 @@ function MapBtn({ children, label, onClick }: { children: React.ReactNode; label
       onClick={onClick}
       title={label}
       aria-label={label}
-      className="h-7 w-7 rounded-md border border-edge bg-bg2/70 text-sm text-sky transition-colors hover:border-primary/50 hover:bg-primary/15"
+      className="h-11 w-11 rounded-lg border border-edge bg-bg2/70 text-sm text-sky transition-colors hover:border-primary/50 hover:bg-primary/15 md:h-8 md:w-8"
     >
       {children}
     </button>
@@ -255,7 +256,7 @@ function Toggle({ on, set, label }: { on: boolean; set: (fn: (v: boolean) => boo
     <button
       onClick={() => set((v) => !v)}
       aria-pressed={on}
-      className={`rounded-md border px-2.5 py-1 text-[10.5px] font-medium transition-all ${
+      className={`min-h-11 rounded-lg border px-3 py-1 text-[10.5px] font-medium transition-all md:min-h-8 ${
         on ? "border-primary/50 bg-primary/15 text-sky" : "border-edge bg-bg2/60 text-muted hover:text-ink"
       }`}
     >

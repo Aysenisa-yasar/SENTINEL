@@ -8,3 +8,10 @@ venv/
 *.ckpt
 .ipynb_checkpoints/
 .DS_Store
+matlab/live_feed.jsonl
+
+# e-posta kimlik bilgileri (asla depoya girmez)
+.env
+
+# onay kayitlari (e-posta adresi icerir)
+outputs/approvals.json

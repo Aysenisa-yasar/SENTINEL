@@ -1,0 +1,6 @@
+{"protocol":"sentinel.demo","schema":1,"event":"clear","topology":"ieee33","n_nodes":33,"sensor_mask":[1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1]}
+{"protocol":"sentinel.demo","schema":1,"event":"wait","seconds":0.5}
+{"protocol":"sentinel.demo","schema":1,"event":"scan","topology":"ieee33","n_nodes":33,"sensor_mask":[1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1],"duration":1.2}
+{"protocol":"sentinel.demo","schema":1,"event":"prediction","topology":"ieee33","n_nodes":33,"fault_node":13,"predicted_node":13,"fault_type":"short_circuit","fault_type_tr":"Kısa devre","confidence":0.71,"uncertainty":0.09,"severity":1.84,"top_k":[{"node":13,"probability":0.71},{"node":12,"probability":0.16},{"node":14,"probability":0.08}],"sensor_mask":[1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1]}
+{"protocol":"sentinel.demo","schema":1,"event":"wait","seconds":2.0}
+{"protocol":"sentinel.demo","schema":1,"event":"reveal","topology":"ieee33","n_nodes":33,"predicted_node":13,"true_node":14,"correct":false,"confidence":0.71,"uncertainty":0.09,"fault_type_tr":"Kısa devre","top_k":[{"node":13,"probability":0.71},{"node":12,"probability":0.16},{"node":14,"probability":0.08}],"sensor_mask":[1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1]}

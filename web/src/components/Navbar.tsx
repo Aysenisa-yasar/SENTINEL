@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { LogoMark } from "./icons";
 
 const LINKS = [
-  { href: "#genel-bakis", label: "Genel Bakış" },
+  { href: "#demo", label: "Canlı Demo" },
   { href: "#platform", label: "Platform" },
-  { href: "#mimari", label: "Sistem Mimarisi" },
-  { href: "#deneyler", label: "Deneyler" },
-  { href: "#demo", label: "Demo" },
+  { href: "#mimari", label: "Mimari" },
+  { href: "#deneyler", label: "Kanıt" },
   { href: "#ekip", label: "Ekip" },
 ];
 
@@ -15,73 +14,79 @@ export default function Navbar() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => setScrolled(window.scrollY > 32);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   return (
-    <header
-      className={`fixed inset-x-0 top-0 z-50 border-b transition-all duration-300 ${
-        scrolled ? "border-edge bg-bg/80 backdrop-blur-md" : "border-transparent bg-transparent"
-      }`}
-    >
-      <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5">
-        <a href="#genel-bakis" className="flex items-center gap-3" aria-label="SENTINEL ana sayfa">
-          <LogoMark />
-          <span className="font-['Manrope'] text-lg font-bold tracking-[0.32em] text-ink">SENTINEL</span>
+    <header className="pointer-events-none fixed inset-x-0 top-3 z-50 px-3 md:top-4 md:px-5">
+      <nav className={`nav-shell pointer-events-auto mx-auto max-w-[1240px] ${scrolled ? "is-scrolled" : ""}`}>
+        <a href="#genel-bakis" className="flex min-w-0 items-center gap-3" aria-label="SENTINEL ana sayfa">
+          <span className="nav-logo-mark flex h-9 w-9 items-center justify-center rounded-xl">
+            <LogoMark size={25} />
+          </span>
+          <span className="font-display text-[15px] font-bold tracking-[0.34em] text-ink sm:text-base">SENTINEL</span>
         </a>
 
-        <ul className="hidden items-center gap-1 lg:flex">
-          {LINKS.map((l) => (
-            <li key={l.href}>
-              <a
-                href={l.href}
-                className="rounded-lg px-3.5 py-2 text-sm text-muted transition-colors hover:bg-primary/10 hover:text-sky"
-              >
-                {l.label}
+        <ul className="hidden items-center gap-0.5 xl:flex">
+          {LINKS.map((link) => (
+            <li key={link.href}>
+              <a href={link.href} className="nav-link">
+                {link.label}
               </a>
             </li>
           ))}
         </ul>
 
-        <div className="hidden items-center gap-3 lg:flex">
-          <a href="#canli-panel" className="btn-primary !py-2 text-xs">Canlı Panel</a>
-          <a href="#deneyler" className="btn-ghost !py-2 text-xs">Teknik Rapor</a>
+        <div className="hidden items-center gap-3 xl:flex">
+          <span className="flex items-center gap-2 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted">
+            <i className="h-1.5 w-1.5 rounded-full bg-ok status-blip" />
+            Sistem hazır
+          </span>
+          <a href="#demo" className="nav-cta">
+            Modeli izle <span aria-hidden>↗</span>
+          </a>
         </div>
 
         <button
-          className="rounded-lg border border-edge p-2 text-sky lg:hidden"
-          onClick={() => setOpen((o) => !o)}
-          aria-label="Menüyü aç/kapat"
+          type="button"
+          className="nav-menu-button xl:hidden"
+          onClick={() => setOpen((value) => !value)}
+          aria-label="Menüyü aç veya kapat"
           aria-expanded={open}
+          aria-controls="mobile-navigation"
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
             {open ? <path d="M5 5l14 14M19 5 5 19" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
           </svg>
         </button>
       </nav>
 
       {open && (
-        <div className="border-t border-edge bg-bg/95 px-5 py-4 backdrop-blur-md lg:hidden">
-          <ul className="space-y-1">
-            {LINKS.map((l) => (
-              <li key={l.href}>
-                <a
-                  href={l.href}
-                  onClick={() => setOpen(false)}
-                  className="block rounded-lg px-3 py-2.5 text-sm text-muted hover:bg-primary/10 hover:text-sky"
-                >
-                  {l.label}
+        <div id="mobile-navigation" className="nav-mobile pointer-events-auto mx-auto mt-2 max-w-[1240px] xl:hidden">
+          <ul className="grid gap-1">
+            {LINKS.map((link) => (
+              <li key={link.href}>
+                <a href={link.href} onClick={() => setOpen(false)} className="block rounded-xl px-4 py-3 text-sm font-medium text-muted transition hover:bg-white/5 hover:text-sky">
+                  {link.label}
                 </a>
               </li>
             ))}
           </ul>
-          <div className="mt-3 flex gap-3">
-            <a href="#canli-panel" onClick={() => setOpen(false)} className="btn-primary flex-1 text-xs">Canlı Panel</a>
-            <a href="#deneyler" onClick={() => setOpen(false)} className="btn-ghost flex-1 text-xs">Teknik Rapor</a>
-          </div>
+          <a href="#demo" onClick={() => setOpen(false)} className="btn-primary mt-3 w-full">
+            Gerçek model kaydını aç <span aria-hidden>↗</span>
+          </a>
         </div>
       )}
     </header>

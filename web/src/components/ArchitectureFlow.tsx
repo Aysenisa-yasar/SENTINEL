@@ -1,3 +1,4 @@
+import { ACTIVE_FAULT } from "../data/mockData";
 import { ChipIcon, GaugeIcon, GraphIcon, HexCubeIcon, LoopIcon, ShieldIcon, TargetIcon, WaveIcon } from "./icons";
 import { Reveal, SectionHeader } from "./ui";
 
@@ -18,8 +19,8 @@ export default function ArchitectureFlow() {
     <section id="mimari" className="relative py-24">
       <div className="mx-auto max-w-7xl px-5">
         <SectionHeader
-          tag="Sistem Mimarisi"
-          title="Üretimden teşhise, teşhisten üretime"
+          tag="05 / Sistem Mimarisi"
+          title="Üretimden teşhise uzanan kapalı öğrenme döngüsü."
           desc="TopoFault sınıf bazlı doğrulama F1 sonuçlarını FaultVerse'e gönderir; F1 değeri düşük sınıflar için FaultVerse daha fazla örnek üretir. Sistem kendi zayıflığını kapatan bir döngüdür."
         />
 
@@ -114,7 +115,9 @@ function MiniViz({ stage }: { stage: number }) {
     return (
       <div className="mt-3.5 flex items-center gap-2 text-[10.5px] text-muted" aria-hidden>
         <GaugeIcon className="h-4 w-4 text-warn" />
-        Düğüm 14 · Güven %92,7 · σ 0,18
+        Düğüm {ACTIVE_FAULT.predicted} · Güven{" "}
+        {`%${ACTIVE_FAULT.confidence.toFixed(1).replace(".", ",")}`} · hop{" "}
+        {ACTIVE_FAULT.predicted === ACTIVE_FAULT.node ? "0" : "1"}
       </div>
     );
   }

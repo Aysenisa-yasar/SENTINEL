@@ -61,8 +61,8 @@ export default function FaultVerseSection() {
     <section id="platform" className="relative py-24">
       <div className="mx-auto max-w-7xl px-5">
         <SectionHeader
-          tag="Modül A"
-          title="FaultVerse — Görev Odaklı Sentetik Arıza Motoru"
+          tag="03 / FaultVerse · Üret"
+          title="Nadir arızalar için kontrollü bir sentetik evren."
           desc="FaultVerse, fizik tabanlı şebeke simülasyonlarından öğrendiği dağılımı koşullu VAE ile genişletir. Modelin zayıf tanıdığı arıza sınıflarından daha fazla örnek üretir. Aşağıdaki kalite skorları ve üretim kayıtları demo verisidir."
         />
 

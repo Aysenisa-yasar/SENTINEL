@@ -15,8 +15,8 @@ export default function TopoFaultSection() {
       <div className="bg-gridlines pointer-events-none absolute inset-0" aria-hidden />
       <div className="relative mx-auto max-w-7xl px-5">
         <SectionHeader
-          tag="Modül B"
-          title="TopoFault — Fizik-Bilgili Graf Arıza Teşhisi"
+          tag="04 / TopoFault · Teşhis"
+          title="Şebeke fiziğini bilen grafik zekâsı."
           desc="Şebekeyi graf olarak modeller; GRU zamansal kodlayıcı ve GATv2 dikkat katmanları, Kirchhoff temelli fizik kaybıyla birlikte arızanın düğümünü, türünü ve şiddetini tahmin eder."
         />
 

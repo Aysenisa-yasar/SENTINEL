@@ -1,10 +1,10 @@
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useCountUp, useReveal } from "../hooks";
 
 export function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
   const ref = useReveal();
   return (
-    <div ref={ref} className={className} style={delay ? { transitionDelay: `${delay}ms` } : undefined}>
+    <div ref={ref} className={`reveal ${className}`} style={delay ? { transitionDelay: `${delay}ms` } : undefined}>
       {children}
     </div>
   );
@@ -12,10 +12,14 @@ export function Reveal({ children, className = "", delay = 0 }: { children: Reac
 
 export function SectionHeader({ tag, title, desc }: { tag: string; title: string; desc?: string }) {
   return (
-    <Reveal className="mx-auto mb-12 max-w-3xl text-center">
-      <div className="label-caps mb-3">{tag}</div>
-      <h2 className="font-['Manrope'] text-3xl font-bold leading-tight tracking-tight md:text-4xl">{title}</h2>
-      {desc && <p className="mt-4 text-[15px] leading-relaxed text-muted">{desc}</p>}
+    <Reveal className="relative mx-auto mb-14 max-w-4xl text-center md:mb-16">
+      <div className="mb-4 inline-flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-sky">
+        <span className="h-px w-7 bg-gradient-to-r from-transparent to-primary/70" aria-hidden />
+        {tag}
+        <span className="h-px w-7 bg-gradient-to-l from-transparent to-primary/70" aria-hidden />
+      </div>
+      <h2 className="font-display text-4xl font-semibold leading-[1.06] tracking-[-0.04em] text-ink md:text-5xl lg:text-[56px]">{title}</h2>
+      {desc && <p className="mx-auto mt-5 max-w-3xl text-[15px] leading-7 text-muted md:text-[16.5px] md:leading-8">{desc}</p>}
     </Reveal>
   );
 }
@@ -35,9 +39,9 @@ export function StatCard({
 }) {
   const { ref, value: v } = useCountUp(value, decimals);
   return (
-    <div ref={ref} className="panel panel-hover px-4 py-3.5">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted">{label}</div>
-      <div className={`mt-1 font-['Manrope'] text-2xl font-bold ${tone === "warn" ? "text-warn" : "text-ink"}`}>
+    <div ref={ref} className="panel panel-hover metric-surface px-4 py-4">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{label}</div>
+      <div className={`mt-1.5 font-display text-2xl font-semibold ${tone === "warn" ? "text-warn" : "text-ink"}`}>
         {suffix === "%" ? `%${v.toLocaleString("tr-TR", { minimumFractionDigits: decimals })}` : `${v.toLocaleString("tr-TR", { minimumFractionDigits: decimals })}${suffix}`}
       </div>
     </div>
@@ -52,7 +56,13 @@ export function ProgressBar({ value, tone = "primary" }: { value: number; tone?:
     warn: "bg-warn",
   };
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg2">
+    <div
+      className="h-1.5 w-full overflow-hidden rounded-full bg-bg2"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.min(100, value)}
+    >
       <div
         className={`h-full rounded-full ${colors[tone]} transition-all duration-1000`}
         style={{ width: `${Math.min(100, value)}%` }}
@@ -77,7 +87,7 @@ export function StatusDot({ status }: { status: string }) {
 
 export function DemoBadge({ text = "Demo verisi" }: { text?: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-warn/30 bg-warn/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-warn">
+    <span className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.13em] text-warn shadow-[inset_0_1px_rgba(255,255,255,0.04)]">
       {text}
     </span>
   );
