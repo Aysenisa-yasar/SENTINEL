@@ -325,14 +325,46 @@ def main():
     _, r = train_and_eval(synth_only_train, val_set, {"test": test_set}, mcfg, tcfg)
     tstr["yalniz_sentetik"] = r["test"]
 
-    log("H3: %50 gerçek etiket + sentetik…")
+    # ---- H3: az etiket rejiminde sentetiğin katkısı ----
+    # DÜZELTİLDİ: önceden "yarım etiket + sentetik", TAM etiketli sentetiksiz
+    # modelle karşılaştırılıyordu. Bu iki etkiyi birbirine karıştırır — veri
+    # yarıya indi VE sentetik sınıf dengesini bozdu. H3'ün iddiası "sentetik,
+    # eksik etiketi telafi eder"; doğru referans YARIM ETİKET TEK BAŞINA'dır.
+    log("H3: %50 gerçek etiket — referans / +sentetik / +dengeli sentetik…")
     rng_h3 = np.random.default_rng(7)
     half = []
     for cls in range(5):
         cls_samples = [s for s in train_set if int(s.y_type) == cls]
         rng_h3.shuffle(cls_samples)
         half += cls_samples[: max(len(cls_samples) // 2, 1)]
+
+    _, r_half_only = train_and_eval(half, val_set, {"test": test_set}, mcfg, tcfg)
     _, r_half = train_and_eval(half + synth, val_set, {"test": test_set}, mcfg, tcfg)
+
+    # Ölçüldü: FaultVerse yalnız arıza sınıfı (1-4) üretir, enjekte edilen
+    # sentetiklerin TAMAMI arızalıdır — yani her sentetik örnek modele
+    # "sağlıklı değil" kanıtı olarak gider. Çöken tek sınıf sağlıklı oluyor
+    # (sınıf 0 F1: tam 0,904 → +sentetik 0,875 → yarım+sentetik 0,643).
+    # Bu kol, sağlıklı örnekleri çoğaltarak sağlıklı/arızalı oranını korur ve
+    # düşüşün ne kadarının sınıf dengesizliğinden geldiğini ayırır.
+    healthy_pool = [s for s in half if int(s.y_type) == 0]
+    n_faulty = len(half) - len(healthy_pool)
+    n_dup = int(round(len(healthy_pool) * len(synth) / max(n_faulty, 1)))
+    dup = [healthy_pool[int(rng_h3.integers(len(healthy_pool)))]
+           for _ in range(n_dup)] if healthy_pool else []
+    _, r_half_bal = train_and_eval(half + synth + dup, val_set,
+                                   {"test": test_set}, mcfg, tcfg)
+    h3_healthy_share = {
+        "yarim": len(healthy_pool) / max(len(half), 1),
+        "yarim_arti_sentetik": len(healthy_pool) / max(len(half) + len(synth), 1),
+        "dengeli": (len(healthy_pool) + n_dup) /
+                   max(len(half) + len(synth) + n_dup, 1),
+        "cogaltilan_saglikli": n_dup,
+        "sentetik_gercek_orani": len(synth) / max(len(half), 1),
+    }
+    log(f"  sağlıklı pay: yarım {h3_healthy_share['yarim']:.3f} → +sentetik "
+        f"{h3_healthy_share['yarim_arti_sentetik']:.3f} → dengeli "
+        f"{h3_healthy_share['dengeli']:.3f} ({n_dup} kopya)")
 
     # ---------------- 7. Belirsizlik + demo ----------------
     log("MC-dropout belirsizliği ve demo figürü (görülmemiş topoloji)…")
@@ -358,8 +390,14 @@ def main():
     h2_gain = (ablation["+ Fizik kaybı"]["unseen"]["loc_accuracy"] -
                ablation["+ Uzay-zamansal"]["unseen"]["loc_accuracy"]) * 100
     unseen_acc = ablation["+ Sentetik artırım"]["unseen"]["loc_accuracy"]
+    # H3 ölçütü: sentetik, YARIM etiketle eğitilen modele ne katıyor?
+    # (eski ölçüt tam etiketli modelle karşılaştırıyordu — bkz. yukarıdaki not)
     h3_delta = (r_half["test"]["type_f1_macro"] -
-                ablation["+ Fizik kaybı"]["test"]["type_f1_macro"]) * 100
+                r_half_only["test"]["type_f1_macro"]) * 100
+    h3_delta_dengeli = (r_half_bal["test"]["type_f1_macro"] -
+                        r_half_only["test"]["type_f1_macro"]) * 100
+    h3_delta_eski = (r_half["test"]["type_f1_macro"] -
+                     ablation["+ Fizik kaybı"]["test"]["type_f1_macro"]) * 100
     h4_drop = (ablation["+ Uzay-zamansal"]["test"]["constraint_violation"] -
                ablation["+ Sentetik artırım"]["test"]["constraint_violation"])
 
@@ -367,6 +405,8 @@ def main():
         "ablasyon": ablation,
         "tstr": tstr,
         "h3_yarim_etiket": r_half,
+        "h3_yarim_etiket_referans": r_half_only,
+        "h3_yarim_etiket_dengeli": r_half_bal,
         "hipotezler": {
             "H1_nadir_sinif_f1_kazanci_puan": round(rare_gain, 1),
             "H1_hedef": ">= 5 puan",
@@ -380,7 +420,14 @@ def main():
             "KPI_hedef": ">= 0.80",
             "KPI_basarili": bool(unseen_acc >= 0.80),
             "H3_yarim_etiket_f1_farki_puan": round(h3_delta, 1),
-            "H3_basarili": bool(h3_delta >= -1.0),
+            "H3_hedef": ">= +1 puan (referans: yarım etiket TEK BAŞINA)",
+            "H3_basarili": bool(h3_delta >= 1.0),
+            # sağlıklı sınıfın payı korunduğunda sentetiğin katkısı
+            "H3_dengeli_sentetik_puan": round(h3_delta_dengeli, 1),
+            "H3_saglikli_pay": h3_healthy_share,
+            # eski (hatalı) ölçüt — karşılaştırılabilirlik için saklanıyor:
+            # yarım+sentetik'i TAM etiketli modelle kıyaslar, iki etkiyi karıştırır
+            "H3_eski_olcut_tam_etikete_gore_puan": round(h3_delta_eski, 1),
             "H4_kisit_ihlali_dususu": round(h4_drop, 3),
             "H4_basarili": bool(h4_drop > 0),
             # H4 örneklemi: yalnız etiket düğümü fizik-denetlenebilir arızalılar
