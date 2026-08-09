@@ -266,6 +266,26 @@ def main():
              "tone": "positive" if fullcov["loc_accuracy"] >= 0.80 else "warning"},
         ],
     }
+    # --- veri-kalite eğrisi: üretken artırım hangi örnek sayısından sonra
+    #     fayda veriyor (outputs/exp_data_curve.json)
+    curve_path = OUT_DIR / "exp_data_curve.json"
+    data_curve = {"points": [], "threshold": 0.55, "threshold_n": None}
+    if curve_path.exists():
+        cd = json.loads(curve_path.read_text(encoding="utf-8"))
+        data_curve = {
+            "threshold": cd["threshold"],
+            "threshold_n": cd.get("threshold_n"),
+            "baseRare": cd.get("base_rare"),
+            "points": [
+                {"n": int(k),
+                 "value": round(v["asagi_akis"]["mean"], 3),
+                 "std": round(v["asagi_akis"]["std"], 3),
+                 "diversity": round(v["cesitlilik"]["mean"], 3),
+                 "passes": v["asagi_akis"]["mean"] >= cd["threshold"]}
+                for k, v in sorted(cd["curve"].items(), key=lambda x: int(x[0]))
+            ],
+        }
+
     hero_stat = {
         "value": "%" + pc(final["test"]["detection_f1"]),
         "label": "arıza tespit F1 · test",
@@ -419,6 +439,25 @@ export const HYPOTHESES = {ts(hypotheses)} as const;
 export const EVIDENCE = {ts(evidence)};
 export const HERO_STAT = {ts(hero_stat)};
 export const ARCH_STAT = {ts(arch_stat)};
+
+/* ---------- veri-kalite eğrisi ----------
+   Üretken artırımın fayda vermeye başladığı örnek eşiği. Nadir sınıfın
+   sentetik verisi ölçüldüğünde şansın altında kaldı (0,464); nedeni o sınıfta
+   yalnızca 12 gerçek örnek olmasıydı. Örnek sayısı değiştirilip eğri çıkarıldı. */
+export interface CurvePoint {{
+  n: number;
+  value: number;
+  std: number;
+  diversity: number;
+  passes: boolean;
+}}
+
+export const DATA_CURVE: {{
+  threshold: number;
+  threshold_n: number | null;
+  baseRare?: number;
+  points: CurvePoint[];
+}} = {ts(data_curve)};
 
 /* ---------- ekip ---------- */
 export const TEAM = [

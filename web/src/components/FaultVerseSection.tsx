@@ -63,7 +63,7 @@ export default function FaultVerseSection() {
         <SectionHeader
           tag="03 / FaultVerse · Üret"
           title="Nadir arızalar için kontrollü bir sentetik evren."
-          desc="FaultVerse, fizik tabanlı şebeke simülasyonlarından öğrendiği dağılımı koşullu VAE ile genişletir. Modelin zayıf tanıdığı arıza sınıflarından daha fazla örnek üretir. Aşağıdaki kalite skorları ve üretim kayıtları demo verisidir."
+          desc="FaultVerse, fizik tabanlı şebeke simülasyonlarından öğrendiği dağılımı koşullu VAE ile genişletir. Modelin zayıf tanıdığı arıza sınıflarından daha fazla örnek üretir. Aşağıdaki kalite skorları gerçek koşu ölçümleridir."
         />
 
         {/* veri akışı */}

@@ -1,4 +1,5 @@
 import { EVIDENCE } from "../data/mockData";
+import DataCurve from "./DataCurve";
 
 // Değerler gerçek koşu sonuçlarından gelir (scripts/export_web_data.py).
 const supportingSignals = EVIDENCE.supporting;
@@ -94,7 +95,8 @@ export default function EvidenceStory() {
             <span className="evidence-boundary-kicker">Sınır çizgisi</span>
             <h3 className="evidence-boundary-title">İddianın bittiği yer.</h3>
             <p className="evidence-boundary-copy">
-              Araştırma değeri var; fakat sonuçlar her hipotezde pozitif değil ve hedef KPI henüz aşılmadı.
+              Tam sensör kapsamasında ürün hedefi aşıldı; fakat sonuçlar her hipotezde
+              pozitif değil ve sensör seyrekleştikçe doğruluk düşüyor.
             </p>
           </div>
 
@@ -114,6 +116,8 @@ export default function EvidenceStory() {
             ))}
           </div>
         </div>
+
+        <DataCurve />
 
         <footer className="evidence-disclaimer">
           <span className="evidence-disclaimer-mark" aria-hidden="true">i</span>

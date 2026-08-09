@@ -1559,6 +1559,73 @@ export const ARCH_STAT = {
   "label": "kaynak düğüm güveni"
 };
 
+/* ---------- veri-kalite eğrisi ----------
+   Üretken artırımın fayda vermeye başladığı örnek eşiği. Nadir sınıfın
+   sentetik verisi ölçüldüğünde şansın altında kaldı (0,464); nedeni o sınıfta
+   yalnızca 12 gerçek örnek olmasıydı. Örnek sayısı değiştirilip eğri çıkarıldı. */
+export interface CurvePoint {
+  n: number;
+  value: number;
+  std: number;
+  diversity: number;
+  passes: boolean;
+}
+
+export const DATA_CURVE: {
+  threshold: number;
+  threshold_n: number | null;
+  baseRare?: number;
+  points: CurvePoint[];
+} = {
+  "threshold": 0.55,
+  "threshold_n": 48,
+  "baseRare": 12,
+  "points": [
+    {
+      "n": 12,
+      "value": 0.455,
+      "std": 0.008,
+      "diversity": 0.266,
+      "passes": false
+    },
+    {
+      "n": 24,
+      "value": 0.514,
+      "std": 0.012,
+      "diversity": 0.25,
+      "passes": false
+    },
+    {
+      "n": 48,
+      "value": 0.566,
+      "std": 0.003,
+      "diversity": 0.289,
+      "passes": true
+    },
+    {
+      "n": 72,
+      "value": 0.591,
+      "std": 0.02,
+      "diversity": 0.293,
+      "passes": true
+    },
+    {
+      "n": 96,
+      "value": 0.604,
+      "std": 0.026,
+      "diversity": 0.302,
+      "passes": true
+    },
+    {
+      "n": 132,
+      "value": 0.636,
+      "std": 0.026,
+      "diversity": 0.294,
+      "passes": true
+    }
+  ]
+};
+
 /* ---------- ekip ---------- */
 export const TEAM = [
   { name: "Ayşenisa Yaşar", role: "Makine Öğrenmesi ve Entegrasyon", icon: "ml" },
