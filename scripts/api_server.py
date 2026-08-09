@@ -10,12 +10,28 @@ Uçlar:
          gövde (opsiyonel): {"topology":"ieee33","index":0,
                              "requested_by":"operatör","dry_run":false}
 
+İki mod:
+    HAFİF — deploy/report_payload.json varsa teşhis oradan okunur; servis
+            yalnız Python stdlib ile çalışır (torch/pandapower GEREKMEZ).
+            Buluta çıkan sürüm budur. Yükü üretmek için:
+                python scripts/export_report_payload.py
+    CANLI — yük dosyası yoksa model ve senaryolar yüklenir (torch gerekir).
+
+Rapor her iki modda da AYNI çıkar: make_report zaten sabit senaryo (index=2)
+ve deterministik model kullanıyordu.
+
 Kullanım:
     python scripts/api_server.py                 # http://127.0.0.1:8600
     python scripts/api_server.py --port 9000
     python scripts/api_server.py --host 0.0.0.0  # ağa aç; onay bağlantısı
                                                  # makinenin LAN adresini kullanır
     python scripts/api_server.py --dry-run       # hiçbir e-posta gitmez
+
+Bulut (Render vb.):
+    başlangıç komutu : python scripts/api_server.py --host 0.0.0.0
+                       (port PORT ortam değişkeninden okunur)
+    ortam değişkenleri: SMTP bilgileri + SENTINEL_PUBLIC_URL=https://<adres>
+                       (onay bağlantıları bu tabana kurulur)
 
 Not: Kimlik doğrulama yoktur; yalnızca güvenilen yerel ağda çalıştırın.
 --host 0.0.0.0 verildiğinde servis ağdaki herkese açılır.
@@ -30,26 +46,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import torch
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sentinel.config import DATA_DIR, OUT_DIR, ModelConfig
-from sentinel.data.dataset import build_dataset
-from sentinel.demo_protocol import display_node_label
+# Yalnız hafif bağımlılıklar modül düzeyinde: sentinel.config saf dataclass,
+# sentinel.notify tamamen stdlib (smtplib/secrets). torch, pandapower ve model
+# kodu YALNIZ canlı teşhis modunda, tembel olarak yüklenir — böylece servis
+# bulutta (Render vb.) 2 GB'lık CUDA torch indirmeden ayağa kalkar.
+from sentinel.config import OUT_DIR
 from sentinel.notify import (ApprovalError, MailError, build_approval_mail,
                              build_status_report, create_request, decide,
                              decision_page, purge_expired, send_mail, stats)
 from sentinel.notify.mailer import MailConfig
-from sentinel.sim.networks import load_grid
-from sentinel.sim.scenarios import silence_solver_noise
-from sentinel.topofault.model import TopoFault
-
-from led_bridge import diagnose
 
 GRID_LABEL = {"ieee33": "IEEE 33-bus · ana fider",
               "cigre_mv": "CIGRE MV · görülmemiş topoloji"}
+
+# Önceden üretilmiş teşhis yükü (scripts/export_report_payload.py).
+# Varsa servis CANLI MODELE HİÇ İHTİYAÇ DUYMAZ: rapor zaten sabit bir
+# senaryodan üretiliyordu (make_report'a index=2 sabit geçiliyor ve model
+# deterministik), yani canlı hesaplamak aynı çıktıyı pahalıya mal ediyordu.
+PAYLOAD_PATH = Path(os.environ.get(
+    "SENTINEL_REPORT_PAYLOAD",
+    Path(__file__).resolve().parent.parent / "deploy" / "report_payload.json"))
 
 _state: dict = {}
 _lock = threading.Lock()
@@ -65,7 +84,37 @@ def log(msg: str):
 
 
 def warm_up():
-    """Model ve senaryoları bir kez yükler — ilk talep hızlı cevaplansın."""
+    """Rapor kaynağını hazırlar.
+
+    İki mod var:
+      HAFİF  — önceden üretilmiş teşhis yükü okunur (stdlib yeter). Buluta
+               deploy edilen sürüm budur.
+      CANLI  — model ve senaryolar yüklenir; torch/pandapower gerekir.
+    """
+    if PAYLOAD_PATH.exists():
+        _state["payload"] = json.loads(PAYLOAD_PATH.read_text(encoding="utf-8"))
+        eksik = [t for t in GRID_LABEL if t not in _state["payload"]]
+        if eksik:
+            raise SystemExit(f"{PAYLOAD_PATH.name} eksik topoloji içeriyor: {eksik}")
+        log(f"HAFİF mod — teşhis yükü: {PAYLOAD_PATH} "
+            f"({', '.join(_state['payload'])}). torch yüklenmedi.")
+        return
+
+    # ---- canlı mod: ağır bağımlılıklar yalnızca burada ----
+    log("Teşhis yükü yok — CANLI mod (torch + pandapower yükleniyor)…")
+    try:
+        import torch
+
+        from sentinel.config import DATA_DIR, ModelConfig
+        from sentinel.sim.networks import load_grid
+        from sentinel.sim.scenarios import silence_solver_noise
+        from sentinel.topofault.model import TopoFault
+    except ImportError as e:
+        raise SystemExit(
+            f"Canlı mod için ağır bağımlılıklar gerekli ({e}).\n"
+            f"Hafif mod için önce şunu çalıştırın:\n"
+            f"  python scripts/export_report_payload.py") from e
+
     silence_solver_noise()
     path = OUT_DIR / "models" / "topofault_full.pt"
     if not path.exists():
@@ -111,6 +160,19 @@ def mail_configured() -> bool:
 
 
 def make_report(topology: str, index: int, requested_by: str):
+    """Durum raporunu kurar. Hafif modda teşhis önceden hesaplanmıştır;
+    biçimlendirme (ve talep edenin adı) her seferinde yeniden üretilir."""
+    if "payload" in _state:
+        entry = _state["payload"][topology]
+        return build_status_report(entry["diag"], GRID_LABEL[topology],
+                                   requested_by=requested_by,
+                                   node_labels=entry["node_labels"])
+
+    from sentinel.data.dataset import build_dataset
+    from sentinel.demo_protocol import display_node_label
+
+    from led_bridge import diagnose
+
     grid = _state["grids"][topology]
     split = "unseen" if topology == "cigre_mv" else "test"
     pool = [s for s in _state["scen"][split] if s.y_type > 0] or _state["scen"][split]
@@ -312,7 +374,10 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8600)
+    # Bulut sağlayıcıları (Render, Fly, Heroku…) dinlenecek portu PORT ortam
+    # değişkeniyle bildirir; verilmezse yerel varsayılan kullanılır.
+    ap.add_argument("--port", type=int,
+                    default=int(os.environ.get("PORT") or 8600))
     ap.add_argument("--dry-run", action="store_true",
                     help="gelen taleplerde e-posta gönderme")
     ap.add_argument("--public-url", default="",

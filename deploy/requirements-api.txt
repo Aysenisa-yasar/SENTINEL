@@ -1,0 +1,14 @@
+# SENTINEL operatör servisi — bulut bağımlılıkları
+#
+# Kasıtlı olarak BOŞ: servis hafif modda yalnız Python standart kütüphanesini
+# kullanır (http.server, smtplib, ssl, json, secrets). Teşhis önceden
+# hesaplanıp deploy/report_payload.json içinde geldiği için torch,
+# torch_geometric ve pandapower GEREKMEZ.
+#
+# Bu, ana requirements.txt'i kullanmaktan farkı: oradaki torch, Linux'ta
+# CUDA paketleriyle ~2 GB indirir ve ücretsiz katmanların derleme/bellek
+# sınırlarını aşar.
+#
+# Canlı teşhis modunu (yük dosyası olmadan) bulutta çalıştırmak isterseniz
+# ana requirements.txt'i CPU-only torch index'iyle kurmanız gerekir:
+#   --extra-index-url https://download.pytorch.org/whl/cpu

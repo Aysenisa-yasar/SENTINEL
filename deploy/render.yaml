@@ -1,0 +1,52 @@
+# SENTINEL operatör servisi — Render dağıtım tanımı
+#
+# Servis hafif modda çalışır: teşhis deploy/report_payload.json içinde hazır
+# gelir, torch/pandapower kurulmaz. Ayağa kalkma süresi saniyeler mertebesinde.
+#
+# Kurulum:
+#   1. Render → New → Blueprint → bu depoyu seç (render.yaml otomatik okunur)
+#   2. Aşağıdaki sync:false değişkenleri panelden gir (gizli bilgiler)
+#   3. Deploy bitince adresi al: https://<servis-adi>.onrender.com
+#   4. SENTINEL_PUBLIC_URL'i O ADRESE ayarla — onay bağlantıları bu tabana
+#      kurulur; yanlışsa admin'in tıkladığı bağlantı çalışmaz
+#   5. Siteyi o adresle derle:
+#        $env:VITE_SENTINEL_API="https://<servis-adi>.onrender.com"
+#        npm run build --prefix web
+#
+# UYARI: ücretsiz katman 15 dk işlemsizlikten sonra servisi uyutur. Uyanma
+# birkaç saniye sürer; arayüz bunu karşılamak için 8 sn zaman aşımı ve bir
+# yeniden deneme kullanır (web/src/components/ReportButton.tsx).
+#
+# NOT: Render'ın diski geçicidir — outputs/approvals.json yeniden dağıtımda
+# silinir, yani o anda BEKLEYEN onay talepleri kaybolur. Onaylar dakikalar
+# içinde verildiği için pratikte küçük bir risk.
+
+services:
+  - type: web
+    name: sentinel-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r deploy/requirements-api.txt
+    # port PORT ortam değişkeninden okunur (api_server.py varsayılanı)
+    startCommand: python scripts/api_server.py --host 0.0.0.0
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      # --- onay bağlantılarının tabanı: deploy sonrası Render adresiyle doldur
+      - key: SENTINEL_PUBLIC_URL
+        sync: false
+      # --- SMTP (Gmail kullanıyorsanız uygulama şifresi, normal şifre değil)
+      - key: SENTINEL_SMTP_HOST
+        sync: false
+      - key: SENTINEL_SMTP_PORT
+        value: "587"
+      - key: SENTINEL_SMTP_USER
+        sync: false
+      - key: SENTINEL_SMTP_PASSWORD
+        sync: false
+      - key: SENTINEL_MAIL_FROM
+        sync: false
+      # --- onay isteğinin gideceği adres(ler), virgülle ayrılır
+      - key: SENTINEL_ADMIN_EMAIL
+        sync: false

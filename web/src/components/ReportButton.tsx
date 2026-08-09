@@ -28,17 +28,38 @@ export default function ReportButton() {
 
   useEffect(() => {
     let alive = true;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2500);
-    fetch(`${API}/api/health`, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((h: Health) => {
-        if (!alive) return;
-        setHealth(h);
-        setPhase("ready");
-      })
-      .catch(() => alive && setPhase("offline"))
-      .finally(() => window.clearTimeout(timer));
+    let controller = new AbortController();
+    let timer = 0;
+
+    /**
+     * Ücretsiz bulut katmanları (Render vb.) işlemsiz kalan servisi uyutur;
+     * ilk istek konteyneri uyandırdığı için birkaç saniye sürer. Eski 2,5 sn'lik
+     * tek deneme bu sürede daima başarısız oluyordu ve siteye ilk giren kişi
+     * kartı hep "çevrimdışı" görüyordu. Uzun zaman aşımı + bir yeniden deneme
+     * uyanmaya zaman tanır; servis gerçekten yoksa sonuç yine "çevrimdışı".
+     */
+    const probe = (attempt: number) => {
+      controller = new AbortController();
+      timer = window.setTimeout(() => controller.abort(), 8000);
+      fetch(`${API}/api/health`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((h: Health) => {
+          if (!alive) return;
+          setHealth(h);
+          setPhase("ready");
+        })
+        .catch(() => {
+          if (!alive) return;
+          if (attempt === 0) {
+            window.setTimeout(() => alive && probe(1), 1500);
+          } else {
+            setPhase("offline");
+          }
+        })
+        .finally(() => window.clearTimeout(timer));
+    };
+    probe(0);
+
     return () => {
       alive = false;
       controller.abort();
