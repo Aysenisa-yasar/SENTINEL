@@ -57,7 +57,7 @@ from sentinel.config import OUT_DIR
 from sentinel.notify import (ApprovalError, MailError, build_approval_mail,
                              build_status_report, create_request, decide,
                              decision_page, purge_expired, send_mail, stats)
-from sentinel.notify.mailer import MailConfig
+from sentinel.notify.mailer import mail_configured, resolve_backend
 
 GRID_LABEL = {"ieee33": "IEEE 33-bus · ana fider",
               "cigre_mv": "CIGRE MV · görülmemiş topoloji"}
@@ -151,12 +151,16 @@ def lan_ip() -> str:
         s.close()
 
 
-def mail_configured() -> bool:
+# mail_configured() ve resolve_backend() mailer'dan gelir: hangi arka ucun
+# (SMTP / Brevo) hazır olduğunu bilen tek yer orası olsun.
+
+
+def _backend() -> str:
+    """Sağlık ucunda gösterilecek arka uç adı; yapılandırma bozuksa çökmez."""
     try:
-        MailConfig.from_env()
-        return True
-    except MailError:
-        return False
+        return resolve_backend()
+    except MailError as e:
+        return f"gecersiz ({e})"
 
 
 def make_report(topology: str, index: int, requested_by: str):
@@ -226,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             # fark ediliyordu; artık tek bir GET ile görülüyor.
             self._json(200, {"ok": True, "service": "sentinel",
                              "mail_configured": mail_configured(),
+                             "mail_backend": _backend(),
                              "dry_run": self.dry_run,
                              "public_url": self.public_url,
                              "public_url_ok": self.public_url.startswith("https://"),
