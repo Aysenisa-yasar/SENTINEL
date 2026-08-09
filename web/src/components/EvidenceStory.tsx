@@ -95,8 +95,8 @@ export default function EvidenceStory() {
             <span className="evidence-boundary-kicker">Sınır çizgisi</span>
             <h3 className="evidence-boundary-title">İddianın bittiği yer.</h3>
             <p className="evidence-boundary-copy">
-              Tam sensör kapsamasında ürün hedefi aşıldı; fakat sonuçlar her hipotezde
-              pozitif değil ve sensör seyrekleştikçe doğruluk düşüyor.
+              Tam sensör kapsamasında ürün hedefine yaklaşıldı ama aşılmadı; sonuçlar her
+              hipotezde pozitif değil ve sensör seyrekleştikçe doğruluk belirgin düşüyor.
             </p>
           </div>
 

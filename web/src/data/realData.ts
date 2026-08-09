@@ -640,7 +640,7 @@ export const KPIS: Kpi[] = [
   },
   {
     "label": "Görülmemiş Şebekede İsabet",
-    "value": 81.0,
+    "value": 79.2,
     "suffix": "%",
     "decimals": 1
   },
@@ -1338,31 +1338,31 @@ export const QUALITY_SCORES = [
   {
     "key": "stat",
     "name": "İstatistiksel Benzerlik",
-    "value": 0.696,
+    "value": 0.706,
     "desc": "Kanal bazında ortalama ve varyans uyumu"
   },
   {
     "key": "spec",
     "name": "Spektral Uyum",
-    "value": 0.998,
+    "value": 0.994,
     "desc": "FFT genlik spektrumu kosinüs benzerliği"
   },
   {
     "key": "phys",
     "name": "Fiziksel Tutarlılık",
-    "value": 0.993,
+    "value": 0.992,
     "desc": "Güç akışı denklemleri ve sınır kontrolü"
   },
   {
     "key": "div",
     "name": "Çeşitlilik",
-    "value": 0.369,
+    "value": 0.399,
     "desc": "Gerçek dağılımın kapsanma oranı"
   },
   {
     "key": "down",
     "name": "Aşağı-Akış Fayda Skoru",
-    "value": 0.5,
+    "value": 0.67,
     "desc": "TSTR: sentetikle eğit, gerçekle doğrula"
   }
 ];
@@ -1383,8 +1383,8 @@ export const SYNTH_SEED: SynthRecord[] = [
     "cls": "Kısa Devre",
     "node": 120,
     "severity": 0.99,
-    "coverage": 0.38,
-    "quality": 0.711,
+    "coverage": 0.4,
+    "quality": 0.731,
     "status": "Kabul"
   },
   {
@@ -1392,8 +1392,8 @@ export const SYNTH_SEED: SynthRecord[] = [
     "cls": "Hat Kopması",
     "node": 120,
     "severity": 0.99,
-    "coverage": 0.4,
-    "quality": 0.726,
+    "coverage": 0.45,
+    "quality": 0.762,
     "status": "Kabul"
   },
   {
@@ -1401,17 +1401,17 @@ export const SYNTH_SEED: SynthRecord[] = [
     "cls": "Aşırı Yük",
     "node": 120,
     "severity": 1.0,
-    "coverage": 0.32,
-    "quality": 0.696,
+    "coverage": 0.36,
+    "quality": 0.763,
     "status": "Kabul"
   },
   {
     "id": "SYN-0004",
     "cls": "Faz Dengesizliği",
     "node": 120,
-    "severity": 0.99,
-    "coverage": 0.37,
-    "quality": 0.712,
+    "severity": 0.98,
+    "coverage": 0.39,
+    "quality": 0.753,
     "status": "Kabul"
   }
 ];
@@ -1434,73 +1434,73 @@ export const MODELS = [
 export const EXPERIMENT_BARS = [
   {
     "metric": "Makro F1 (test)",
-    "Baseline GNN": 0.885,
-    "+ Uzay-zamansal": 0.961,
-    "+ Fizik kaybı": 0.94,
-    "+ Sentetik artırım": 0.936
+    "Baseline GNN": 0.9,
+    "+ Uzay-zamansal": 0.971,
+    "+ Fizik kaybı": 0.96,
+    "+ Sentetik artırım": 0.944
   },
   {
     "metric": "Düğüm Doğruluğu (test)",
-    "Baseline GNN": 0.362,
-    "+ Uzay-zamansal": 0.283,
-    "+ Fizik kaybı": 0.52,
-    "+ Sentetik artırım": 0.528
+    "Baseline GNN": 0.323,
+    "+ Uzay-zamansal": 0.291,
+    "+ Fizik kaybı": 0.512,
+    "+ Sentetik artırım": 0.551
   },
   {
     "metric": "Görülmemiş Topoloji",
-    "Baseline GNN": 0.126,
-    "+ Uzay-zamansal": 0.179,
-    "+ Fizik kaybı": 0.421,
-    "+ Sentetik artırım": 0.4
+    "Baseline GNN": 0.183,
+    "+ Uzay-zamansal": 0.221,
+    "+ Fizik kaybı": 0.394,
+    "+ Sentetik artırım": 0.408
   }
 ];
 
 export const EXPERIMENT_LINES = [
   {
     "model": "Baseline GNN",
-    "hop": 2.4,
+    "hop": 2.02,
     "violation": 42.1,
-    "ece": 0.213
+    "ece": 0.264
   },
   {
     "model": "+ Uzay-zamansal",
-    "hop": 2.06,
-    "violation": 51.3,
-    "ece": 0.272
+    "hop": 1.82,
+    "violation": 50.0,
+    "ece": 0.159
   },
   {
     "model": "+ Fizik kaybı",
-    "hop": 1.44,
-    "violation": 21.1,
-    "ece": 0.15
+    "hop": 1.48,
+    "violation": 18.4,
+    "ece": 0.174
   },
   {
     "model": "+ Sentetik artırım",
-    "hop": 1.67,
+    "hop": 1.45,
     "violation": 22.4,
-    "ece": 0.152
+    "ece": 0.171
   }
 ];
 
 export const HYPOTHESES = [
   {
     "id": "H1",
-    "text": "Sentetik veri artırımı nadir sınıf F1'ini artırır. (ölçülen -3.5 puan)",
+    "text": "Sentetik veri artırımı nadir sınıf F1'ini artırır. (ölçülen -3.8 puan)",
     "status": "Döngüde"
   },
   {
     "id": "H2",
-    "text": "Fizik-bilgili kayıp görülmemiş topolojide başarıyı artırır. (ölçülen +24.2 puan)",
+    "text": "Fizik-bilgili kayıp görülmemiş topolojide başarıyı artırır. (ölçülen +17.3 puan)",
     "status": "Doğrulandı"
   },
   {
     "id": "H3",
-    "text": "Sentetik veriyle daha az etiketle benzer başarı elde edilir. (ölçülen +1.7 puan)",
-    "status": "Doğrulandı"
+    "text": "Sentetik veriyle daha az etiketle benzer başarı elde edilir. (ölçülen -7.1 puan)",
+    "status": "Döngüde"
   },
   {
     "id": "H4",
-    "text": "Fizik-bilgili kayıp imkânsız tahminleri azaltır. (ölçülen −28.9 puan)",
+    "text": "Fizik-bilgili kayıp imkânsız tahminleri azaltır. (ölçülen −27.6 puan)",
     "status": "Doğrulandı"
   }
 ] as const;
@@ -1508,20 +1508,20 @@ export const HYPOTHESES = [
 /* ---------- bileşenlerde gösterilen öne çıkan rakamlar ---------- */
 export const EVIDENCE = {
   "primary": {
-    "value": "%81,0",
+    "value": "%79,2",
     "caption": "doğru düğüm · tam sensör kapsaması"
   },
-  "shiftFrom": "%17,9",
-  "shiftDelta": "+24,2 puan",
+  "shiftFrom": "%22,1",
+  "shiftDelta": "+17,3 puan",
   "shiftNote": "Fizik-bilgili kayıp, görülmemiş şebekede doğru düğümü bulma oranını iki katından fazlasına taşıdı.",
   "supporting": [
     {
-      "value": "%40,0",
+      "value": "%40,8",
       "label": "Tüm kapsamalar · exact",
       "note": "Sensör bütçesi %30–100 arası karışık senaryolarda ortalama"
     },
     {
-      "value": "%85,7",
+      "value": "%84,2",
       "label": "hop≤1 · tam kapsama",
       "note": "Bir komşu direk yakınına kadar isabet"
     }
@@ -1529,29 +1529,29 @@ export const EVIDENCE = {
   "boundary": [
     {
       "code": "H1",
-      "value": "-3,5 puan",
+      "value": "-3,8 puan",
       "label": "Sentetik kazanç",
       "note": "Nadir sınıfta ek performans henüz kanıtlanmadı; kota döngüde.",
       "tone": "neutral"
     },
     {
       "code": "H3",
-      "value": "+1,7 puan",
-      "label": "Yarım etiketle fark",
-      "note": "%50 gerçek etiketle tam etiketli eğitimin başarısına ulaşıldı — etiketleme maliyeti yarıya iner.",
-      "tone": "positive"
+      "value": "-7,1 puan",
+      "label": "Yarım etiketle sentetiğin katkısı",
+      "note": "Sentetik veri sınıflandırmayı düşürüyor — üretilen örneklerin tamamı arızalı, sağlıklı sınıfın payı azalıyor. Buna karşılık konumlandırmayı iyileştiriyor: yarım etiket + dengelenmiş sentetik, tam etiketli modelin konum başarısına ulaşıyor.",
+      "tone": "negative"
     },
     {
       "code": "KPI",
-      "value": "%81,0",
-      "label": "Hedef %80 aşıldı",
-      "note": "Tam sensör kapsamasında ürün hedefi aşıldı; seyrek sensörde doğruluk düşer.",
-      "tone": "positive"
+      "value": "%79,2",
+      "label": "Hedef karşılanmadı",
+      "note": "Tam sensör kapsamasında hedefe yaklaşıldı ama aşılmadı; seyrek sensörde doğruluk belirgin düşer.",
+      "tone": "warning"
     }
   ]
 };
 export const HERO_STAT = {
-  "value": "%96,5",
+  "value": "%96,9",
   "label": "arıza tespit F1 · test"
 };
 export const ARCH_STAT = {

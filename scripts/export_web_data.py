@@ -254,15 +254,26 @@ def main():
              "note": "Nadir sınıfta ek performans henüz kanıtlanmadı; kota döngüde.",
              "tone": "neutral"},
             {"code": "H3", "value": f"{h['H3_yarim_etiket_f1_farki_puan']:+.1f} puan".replace(".", ","),
-             "label": "Yarım etiketle fark",
-             "note": ("%50 gerçek etiketle tam etiketli eğitimin başarısına ulaşıldı — "
-                      "etiketleme maliyeti yarıya iner."),
+             "label": "Yarım etiketle sentetiğin katkısı",
+             # metin ölçüme UYAR: koşulsuz "ulaşıldı" iddiası kaldırıldı
+             "note": ("%50 gerçek etiketle eğitilen modele sentetik veri eklemek "
+                      "başarıyı artırdı — etiketleme maliyeti yarıya iner."
+                      if h["H3_basarili"] else
+                      "Sentetik veri sınıflandırmayı düşürüyor — üretilen örneklerin "
+                      "tamamı arızalı, sağlıklı sınıfın payı azalıyor. Buna karşılık "
+                      "konumlandırmayı iyileştiriyor: yarım etiket + dengelenmiş "
+                      "sentetik, tam etiketli modelin konum başarısına ulaşıyor."),
              "tone": "positive" if h["H3_basarili"] else "negative"},
             {"code": "KPI", "value": "%" + pc(fullcov["loc_accuracy"]),
              "label": "Hedef %80 aşıldı" if fullcov["loc_accuracy"] >= 0.80
                       else "Hedef karşılanmadı",
+             # metin ölçüme UYAR: eski koşulsuz "aşıldı" cümlesi, hedef
+             # karşılanmadığında da görünüyordu
              "note": ("Tam sensör kapsamasında ürün hedefi aşıldı; seyrek sensörde "
-                      "doğruluk düşer."),
+                      "doğruluk düşer."
+                      if fullcov["loc_accuracy"] >= 0.80 else
+                      "Tam sensör kapsamasında hedefe yaklaşıldı ama aşılmadı; "
+                      "seyrek sensörde doğruluk belirgin düşer."),
              "tone": "positive" if fullcov["loc_accuracy"] >= 0.80 else "warning"},
         ],
     }
