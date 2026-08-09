@@ -221,9 +221,15 @@ class Handler(BaseHTTPRequestHandler):
         route = parsed.path.rstrip("/")
 
         if route in ("/api/health", "/api"):
+            # public_url ve mod da bildirilir: yanlış yapılandırma (onay
+            # bağlantısının iç adrese kurulması) ancak e-posta gönderilince
+            # fark ediliyordu; artık tek bir GET ile görülüyor.
             self._json(200, {"ok": True, "service": "sentinel",
                              "mail_configured": mail_configured(),
                              "dry_run": self.dry_run,
+                             "public_url": self.public_url,
+                             "public_url_ok": self.public_url.startswith("https://"),
+                             "mode": "hafif" if "payload" in _state else "canli",
                              "approvals": stats(),
                              "topologies": list(GRID_LABEL)})
             return
