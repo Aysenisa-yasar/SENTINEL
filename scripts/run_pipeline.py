@@ -434,6 +434,11 @@ def main():
             "H4_orneklem_n": ablation["+ Sentetik artırım"]["test"]["constraint_violation_n"],
         },
         "faultverse_kalite": {FAULT_CLASSES[c]: q for c, q in per_class_quality.items()},
+        # VAE'nin gerçekten gördüğü arıza penceresi sayısı (sınıf başına).
+        # Site "mevcut örnek sayısı"nı buradan okur: --extra-rare ile nadir
+        # sınıf takviye edildiğinde eski sabit (12) yanıltıcı oluyordu.
+        "faultverse_gercek_pencere": {FAULT_CLASSES[c]: int(counts[c])
+                                      for c in range(1, 5)},
         "kismi_gozlenebilirlik": {
             # verideki GERÇEK kapsama seviyeleri (config değil) — eski önbellek
             # sessizce tam kapsamaya düşerse rapor bunu gizleyemez

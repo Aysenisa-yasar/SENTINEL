@@ -10,8 +10,16 @@ import { Reveal } from "./ui";
  * eğitildi; eşiğin ~48 örnek olduğu görüldü.
  */
 export default function DataCurve() {
-  const { points, threshold, threshold_n, baseRare } = DATA_CURVE;
+  const { points, threshold, threshold_n, baseRare, currentRare } = DATA_CURVE;
   if (!points.length) return null;
+
+  // "mevcut" işareti eğitimdeki GERÇEK örnek sayısına konur. Nadir sınıf
+  // takviye edildiğinde (--extra-rare) bu sayı taban değerden farklıdır;
+  // sabit 12 yazmak eski konfigürasyonu gösteriyordu.
+  const marked = currentRare
+    ? points.reduce((a, p) =>
+        Math.abs(p.n - currentRare) < Math.abs(a.n - currentRare) ? p : a).n
+    : baseRare;
 
   const max = Math.max(...points.map((p) => p.value), threshold) * 1.1;
 
@@ -30,6 +38,14 @@ export default function DataCurve() {
         yalnızca <b className="text-ink">{baseRare ?? 12} gerçek örnek</b> vardı. Örnek
         sayısını değiştirip eğriyi çıkardık — üretken modelin de bir taban veriye
         ihtiyacı var.
+        {currentRare && baseRare && currentRare > baseRare && (
+          <>
+            {" "}
+            Bulgu uygulandı: eğitim artık{" "}
+            <b className="text-ink">{currentRare} gerçek örnekle</b> çalışıyor, yani
+            eşiğin üstünde.
+          </>
+        )}
       </p>
 
       <div className="flex flex-col gap-2.5">
@@ -42,7 +58,7 @@ export default function DataCurve() {
                 className={`text-[12px] ${isThreshold ? "font-semibold text-ink" : "text-muted"}`}
               >
                 {p.n} örnek
-                {p.n === baseRare && (
+                {p.n === marked && (
                   <span className="ml-1 text-[10px] text-muted">(mevcut)</span>
                 )}
               </span>

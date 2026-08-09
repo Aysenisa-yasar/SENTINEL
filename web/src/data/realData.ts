@@ -1575,11 +1575,13 @@ export const DATA_CURVE: {
   threshold: number;
   threshold_n: number | null;
   baseRare?: number;
+  currentRare?: number | null;
   points: CurvePoint[];
 } = {
   "threshold": 0.55,
   "threshold_n": 48,
   "baseRare": 12,
+  "currentRare": 132,
   "points": [
     {
       "n": 12,

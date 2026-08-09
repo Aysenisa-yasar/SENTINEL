@@ -283,10 +283,15 @@ def main():
     data_curve = {"points": [], "threshold": 0.55, "threshold_n": None}
     if curve_path.exists():
         cd = json.loads(curve_path.read_text(encoding="utf-8"))
+        # baseRare: eğri ölçülürken sınıfta kaç gerçek örnek vardı (tarihsel).
+        # currentRare: BU koşuda VAE'nin gördüğü gerçek pencere sayısı —
+        # --extra-rare takviyesiyle değişir, "mevcut" işareti buna göre konur.
         data_curve = {
             "threshold": cd["threshold"],
             "threshold_n": cd.get("threshold_n"),
             "baseRare": cd.get("base_rare"),
+            "currentRare": rep.get("faultverse_gercek_pencere", {})
+                                 .get("phase_imbalance"),
             "points": [
                 {"n": int(k),
                  "value": round(v["asagi_akis"]["mean"], 3),
@@ -467,6 +472,7 @@ export const DATA_CURVE: {{
   threshold: number;
   threshold_n: number | null;
   baseRare?: number;
+  currentRare?: number | null;
   points: CurvePoint[];
 }} = {ts(data_curve)};
 
