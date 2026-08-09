@@ -1,4 +1,7 @@
-# SENTINEL operatör servisi — Render dağıtım tanımı
+# SENTINEL operatör servisi — Render dağıtım tanımı (Blueprint)
+#
+# Render bu dosyayı DEPO KÖKÜNDE arar; deploy/ altına konursa Blueprint
+# akışı bulamaz.
 #
 # Servis hafif modda çalışır: teşhis deploy/report_payload.json içinde hazır
 # gelir, torch/pandapower kurulmaz. Ayağa kalkma süresi saniyeler mertebesinde.
