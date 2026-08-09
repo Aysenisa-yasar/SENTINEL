@@ -63,6 +63,22 @@ def main():
                     choices=("random", "clustered", "greedy", "mixed"),
                     help="sensör yerleşimi; değerlendirmede saha gerçeği "
                          "(planlı=clustered) uygulanır")
+    ap.add_argument("--n-train", type=int, default=0, help="eğitim senaryo sayısı")
+    ap.add_argument("--n-val", type=int, default=0, help="doğrulama senaryo sayısı")
+    ap.add_argument("--n-test", type=int, default=0, help="test senaryo sayısı")
+    ap.add_argument("--n-unseen", type=int, default=0,
+                    help="görülmemiş topoloji senaryo sayısı")
+    ap.add_argument("--cache-tag", default="",
+                    help="ayrı bir önbellek dosyası kullan (ör. 12k) — mevcut "
+                         "processed.pt üzerine yazılmaz")
+    ap.add_argument("--batch-size", type=int, default=0,
+                    help="eğitim batch boyutu (bellek sıkışırsa düşürün)")
+    ap.add_argument("--extra-rare", type=int, default=0,
+                    help="EĞİTİME eklenecek ek nadir sınıf senaryosu. Ölçüldü "
+                         "(outputs/exp_data_curve.json): üretken artırım sınıf "
+                         "başına ~48 gerçek örnekten sonra fayda veriyor; "
+                         "varsayılan kurulumda nadir sınıfta yalnızca 12 var. "
+                         "Test/unseen bölmeleri değişmez — karşılaştırma adil kalır.")
     args = ap.parse_args()
     variants = tuple(v.strip() for v in args.variants.split(",") if v.strip())
 
@@ -71,6 +87,18 @@ def main():
         scfg = replace(scfg, n_train=60, n_val=30, n_test=40, n_unseen=30)
         tcfg = replace(tcfg, epochs=6)
         vcfg = replace(vcfg, epochs=60, n_generate_per_class=20)
+    # Ölçek geçersiz kılmaları (büyük koşular için)
+    overrides = {k: v for k, v in (("n_train", args.n_train), ("n_val", args.n_val),
+                                   ("n_test", args.n_test), ("n_unseen", args.n_unseen))
+                 if v > 0}
+    if overrides:
+        scfg = replace(scfg, **overrides)
+        log(f"Senaryo sayıları: train {scfg.n_train} / val {scfg.n_val} / "
+            f"test {scfg.n_test} / unseen {scfg.n_unseen} "
+            f"(toplam {scfg.n_train + scfg.n_val + scfg.n_test + scfg.n_unseen})")
+    if args.batch_size > 0:
+        tcfg = replace(tcfg, batch_size=args.batch_size)
+        log(f"Batch boyutu: {tcfg.batch_size}")
 
     OUT_DIR.mkdir(exist_ok=True)
     DATA_DIR.mkdir(exist_ok=True)
@@ -83,7 +111,9 @@ def main():
     grid_mv = load_grid("cigre_mv")
 
     CACHE_SCHEMA = 3  # 3: üç fazlı dengesiz (6 kanal), 2: sensör maskeli tek faz
-    cache = DATA_DIR / ("processed_quick.pt" if args.quick else "processed.pt")
+    # cache-tag verilirse ayrı dosya kullanılır; büyük koşu mevcut önbelleği ezmez
+    cache = DATA_DIR / (f"processed_{args.cache_tag}.pt" if args.cache_tag
+                        else ("processed_quick.pt" if args.quick else "processed.pt"))
     scen = None
     if args.reuse_data and cache.exists():
         blob = torch.load(cache, weights_only=False)
@@ -110,6 +140,22 @@ def main():
                 f"({time.time() - ts:.0f} sn)")
         torch.save({"schema": CACHE_SCHEMA, "scen": scen}, cache)
         log(f"Simülasyon bitti ({time.time() - t0:.0f} sn). Önbellek: {cache}")
+
+    # ---- 1a. Nadir sınıf takviyesi (yalnızca EĞİTİM bölmesine) ----
+    if args.extra_rare:
+        rare_cache = DATA_DIR / f"exp_rare_{args.extra_rare}.pt"
+        if not rare_cache.exists():
+            candidates = sorted(DATA_DIR.glob("exp_rare_*.pt"))
+            if not candidates:
+                raise SystemExit(
+                    f"{rare_cache.name} yok. Önce şunu çalıştırın:\n"
+                    f"  python scripts/exp_rare_class.py --n-rare {args.extra_rare}")
+            rare_cache = candidates[-1]
+        pool = torch.load(rare_cache, weights_only=False)["scen"]
+        take = pool[:args.extra_rare]
+        scen["train"] = list(scen["train"]) + list(take)
+        log(f"Nadir sınıf takviyesi: {rare_cache.name} içinden {len(take)} senaryo "
+            f"EĞİTİM bölmesine eklendi (test/unseen değişmedi)")
 
     for k, v in scen.items():
         counts = np.bincount([s.y_type for s in v], minlength=5)
