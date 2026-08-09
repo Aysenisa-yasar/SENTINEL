@@ -13,7 +13,14 @@ import { useEffect, useState } from "react";
  * sorunsuz açılmaya devam eder.
  */
 type Health = { ok: boolean; mail_configured: boolean; dry_run: boolean };
-type Phase = "checking" | "offline" | "ready" | "sending" | "pending" | "error";
+type Phase =
+  | "checking"
+  | "waking"    // bulut konteyneri uyanıyor — henüz "çevrimdışı" değil
+  | "offline"
+  | "ready"
+  | "sending"
+  | "pending"
+  | "error";
 
 const API =
   (import.meta as unknown as { env?: Record<string, string> }).env
@@ -32,15 +39,21 @@ export default function ReportButton() {
     let timer = 0;
 
     /**
-     * Ücretsiz bulut katmanları (Render vb.) işlemsiz kalan servisi uyutur;
-     * ilk istek konteyneri uyandırdığı için birkaç saniye sürer. Eski 2,5 sn'lik
-     * tek deneme bu sürede daima başarısız oluyordu ve siteye ilk giren kişi
-     * kartı hep "çevrimdışı" görüyordu. Uzun zaman aşımı + bir yeniden deneme
-     * uyanmaya zaman tanır; servis gerçekten yoksa sonuç yine "çevrimdışı".
+     * Ücretsiz bulut katmanları (Render vb.) işlemsiz kalan servisi uyutur.
+     * Render'ın kendi uyarısı: uyanma isteği "50 saniye veya daha fazla"
+     * geciktirebiliyor — bu, konteynerin ayağa kalkma süresidir; servisin
+     * kendisi (hafif mod) bir saniyede açılır.
+     *
+     * Bu yüzden tek kısa deneme yetmez: eski 2,5 sn'lik yoklama uyuyan
+     * serviste DAİMA başarısız oluyordu ve siteye ilk giren kişi kartı hep
+     * "çevrimdışı" görüyordu. Toplam ~60 saniyeye yayılan denemeler uyanmaya
+     * zaman tanır. Bu sırada kart "uyanıyor" der; sessizce beklemez, çünkü
+     * kullanıcı bir şeyin olduğunu görmeli.
      */
+    const TIMEOUTS = [8000, 15000, 20000, 20000];
     const probe = (attempt: number) => {
       controller = new AbortController();
-      timer = window.setTimeout(() => controller.abort(), 8000);
+      timer = window.setTimeout(() => controller.abort(), TIMEOUTS[attempt]);
       fetch(`${API}/api/health`, { signal: controller.signal })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
         .then((h: Health) => {
@@ -50,8 +63,9 @@ export default function ReportButton() {
         })
         .catch(() => {
           if (!alive) return;
-          if (attempt === 0) {
-            window.setTimeout(() => alive && probe(1), 1500);
+          if (attempt + 1 < TIMEOUTS.length) {
+            setPhase("waking");
+            window.setTimeout(() => alive && probe(attempt + 1), 1500);
           } else {
             setPhase("offline");
           }
@@ -95,7 +109,19 @@ export default function ReportButton() {
   }
 
   const busy = phase === "sending";
-  const locked = phase === "checking" || phase === "offline";
+  const locked = phase === "checking" || phase === "waking" || phase === "offline";
+
+  if (phase === "waking") {
+    return (
+      <div className="panel p-4">
+        <div className="label-caps mb-2">Şebeke Durum Raporu</div>
+        <p className="text-[11.5px] leading-relaxed text-muted">
+          Rapor servisi uyanıyor… Ücretsiz sunucu işlemsiz kalınca uykuya geçiyor,
+          ilk istek yaklaşık bir dakika sürebilir.
+        </p>
+      </div>
+    );
+  }
 
   if (phase === "offline") {
     return (
